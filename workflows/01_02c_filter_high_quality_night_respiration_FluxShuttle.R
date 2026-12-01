@@ -1,7 +1,7 @@
 # Purpose of this script: prepare data for fitting temperature-respiration curves for EuroFlux sites. 
 # Output of this script: two .csv files. One for filtered night NEE, and the other for gap-filled whole time-series.
 # Author: Junna Wang
-# It will take ~ 2 hours to finish running this script. 
+# It will take ~ 2.0 hours to finish running this script. 
 
 library(librarian)
 shelf(dplyr, lubridate)
@@ -153,6 +153,12 @@ for (id in 1:nrow(site_info)) {
     plot(a$SWC_F_MDS_1)
   }
   plot(a$NEE_VUT_REF)   # I should use QC=0, measured data
+  
+  # a period of NEE at CN-Aro was abnormally high
+  if (name_site == "CN-Aro") {
+    a$NEE_VUT_REF[a$YEAR == 2015 & between(a$DOY, 132, 144)] <- NA
+    a$NEE_VUT_REF_QC[a$YEAR == 2015 & between(a$DOY, 132, 144)] <- NA
+  }
   
   # we decided to relax the SWC constrains
   a_measure_night_complete <- a %>% filter(!is.na(TS_F_MDS_1)) %>% filter(TS_F_MDS_1_QC %in% c(0, 1, 2)) %>% filter(NEE_VUT_REF_QC == 0) %>% filter(NIGHT == 1) %>% filter(NEE_VUT_REF > -5 & NEE_VUT_REF < 30) 
@@ -341,7 +347,7 @@ for (id in 1:nrow(site_info)) {
     a_measure_night_complete$TS <- (a_measure_night_complete$TA + a_measure_night_complete$TS) / 2.0
   }
   
-  # save the ac and a_measure_night_complete data:
+  # save the ac and a_measure_night_complete data
   write.csv(ac, file=file.path(dir_rawdata, "RespirationData", paste0(name_site, '_ac.csv')), row.names = F)
   write.csv(a_measure_night_complete, file=file.path(dir_rawdata, "RespirationData", paste0(name_site, '_nightNEE.csv')), row.names = F)
   

@@ -114,8 +114,10 @@ read_self_compiled_site <- function(name_site, file_path) {
   if (name_site == "BR-ATT") {
     timestamp_col <- "Local Time (start time each 30 min)"
     x <- fread(file_path, colClasses = setNames("character", timestamp_col))
-    timestamp <- as.POSIXct(x[[timestamp_col]], format = "%Y-%m-%d %H:%M:%S",
-                            tz = "Etc/GMT+4")
+    # timestamp <- as.POSIXct(x[[timestamp_col]], format = "%Y-%m-%d %H:%M:%S",
+    #                         tz = "Etc/GMT+4")
+    timestamp <- as.POSIXct(x[[timestamp_col]],
+                            format = "%m/%d/%y %H:%M", tz = "Etc/GMT+4")
 
     ta <- as_numeric(x$TA_F)
     ta_measured <- as_numeric(x$TA_26m)
