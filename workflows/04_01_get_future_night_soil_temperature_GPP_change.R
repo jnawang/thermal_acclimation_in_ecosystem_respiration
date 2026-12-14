@@ -13,7 +13,7 @@ rm(list=ls())
 
 ####################Attention: change this directory based on your own directory of raw data
 # dir_rawdata <- '/Volumes/MaloneLab/Research/Stability_Project/Thermal_Acclimation'
-dir_rawdata <- '/Volumes/Untitled/Thermal_Acclimation/'
+dir_rawdata <- '/Volumes/WZZ_disk/Thermal_Acclimation'
 ####################End Attention
 
 site_info <- read.csv(file.path('data', 'site_info.csv'))
@@ -86,16 +86,10 @@ gpp_change_climate_igbp <- local({
   library(CFtime)
   library(dplyr)
   
-  data_dir <- "data"
-  gpp_dir <- file.path(
-    "/Volumes", "WZZ_disk", "Thermal_Acclimation", "cmip6_gpp_netcdf"
-  )
+  gpp_dir <- file.path(dir_rawdata, "cmip6_gpp_netcdf")
   
-  climate_map <- rast(file.path(data_dir, "koppen_geiger_0p00833333.tif"))
-  igbp_map <- rast(
-    file.path(data_dir, "968_Land_Cover_Class_0.25degree.nc"),
-    subds = "land_cover_class"
-  )
+  climate_map <- rast(file.path(dir_rawdata, "koppen_geiger_0p00833333.tif"))
+  igbp_map <- rast(file.path(dir_rawdata, "968_Land_Cover_Class_0.25degree.nc"), subds = "land_cover_class")
   
   # Group Köppen–Geiger classes for the global GPP projection.
   # The original site groups are defined in 02_05. Include their global
@@ -334,7 +328,7 @@ gpp_change_climate_igbp <- local({
   summary[fill_rows, projection_cols] <- summary[proxy_rows, projection_cols]
   summary$GPP_proxy_climate <- proxy_climate
 
-  write.csv(summary, file.path(data_dir, "GPP_change_ssp245_climate_IGBP.csv"),
+  write.csv(summary, file.path('data', "GPP_change_ssp245_climate_IGBP.csv"),
             row.names = FALSE, na = "")
   summary
 })

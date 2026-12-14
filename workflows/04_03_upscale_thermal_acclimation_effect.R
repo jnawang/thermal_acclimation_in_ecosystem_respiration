@@ -7,7 +7,12 @@ library(librarian)
 shelf(dplyr, tidyr, lubridate, ggpubr, ggplot2, ggsignif, cowplot, terra)
 rm(list=ls())
 
+####################Attention: change this directory based on your own directory of raw data
+# dir_rawdata <- '/Volumes/MaloneLab/Research/Stability_Project/Thermal_Acclimation'
+dir_rawdata <- '/Volumes/WZZ_disk/Thermal_Acclimation'
+####################End Attention
 #
+
 options(na.action = na.omit)
 data.future <- read.csv(file.path('data', 'acclimation_data_future_ssp245.csv'))
 
@@ -98,13 +103,13 @@ data_climate_igbp <- data_climate_igbp %>% mutate(TAS_tot_se = TAS_tot_sd / sqrt
 
 #--------------------------------------------------------------------------------------
 # get global climate map
-climate <- terra::rast(file.path("plot_paper", "koppen_geiger_0p00833333.tif"))
-igbp <- terra::rast(file.path("plot_paper", "968_Land_Cover_Class_0.25degree.nc"), subds = "land_cover_class")
+climate <- terra::rast(file.path(dir_rawdata, "koppen_geiger_0p00833333.tif"))
+igbp <- terra::rast(file.path(dir_rawdata, "968_Land_Cover_Class_0.25degree.nc"), subds = "land_cover_class")
 stopifnot(terra::nlyr(igbp) == 1L)
 
 #
-nee <- terra::rast('plot_paper/NEE_annual_2012_2021.tif')
-gpp <- terra::rast('plot_paper/GPP_annual_2012_2021.tif')
+nee <- terra::rast(file.path('data', 'NEE_annual_2012_2021.tif'))
+gpp <- terra::rast(file.path('data', 'GPP_annual_2012_2021.tif'))
 
 
 # Climate codes 1–3 = A, 4–7 = B, 8–28 = C/D, and 29–30 = E.
