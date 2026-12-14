@@ -3,6 +3,16 @@
 # Author: Junna Wang
 # It will take ~ 2.0 hours to finish running this script. 
 
+# Important decision made in 12/10/2026
+# We have to remove this site: US-Vcm, because of standing-clear fire disturbance in 2013. Reference: Hwang, K., Harpold, A. A., Tague, C. L., Lowman, L., Boisramé, G. F. S., Lininger, K. B., Sullivan, P. L., Manning, A., Graup, L., Litvak, M., Lewis, G., Miller, K., Brooks, P. D., & Barnard, H. R. (2023). Seeing the disturbed forest for the trees: Remote sensing is underutilized to quantify critical zone response to unprecedented disturbance. Earth’s Future, 11(8), e2022EF003314. 
+# DOI: 10.1029/2022EF003314
+# 
+# For site JP-Tak, we removed the years 1998:2012, because these years were affected by typhoon. Reference: Murayama et al. (2024). Interannual Variation and Trend of Carbon Budget Observed for More Than Two Decades at Takayama in a Cool-Temperate Deciduous Forest in Central Japan. Journal of Geophysical Research: Biogeosciences, 129. 
+# DOI: 10.1029/2023JG007769
+#
+# For site JP-Spp, we removed the years 1999:2005, because of Typhoon Songda in 09/2004, and observed infrastructure damage in 2005. Yamanoi, K., Mizoguchi, Y., & Utsugi, H. (2015). Effects of a windthrow disturbance on the carbon balance of a broadleaf deciduous forest in Hokkaido, Japan. Biogeosciences, 12, 6837–6851.
+# DOI: 10.5194/bg-12-6837-2015
+
 library(librarian)
 shelf(dplyr, lubridate)
 rm(list=ls())
@@ -33,7 +43,7 @@ for (id in 1:nrow(site_info)) {
   
   name_site <- site_info$site_ID[id]
   print(name_site)
-
+  
   # reach file
   file  <- files_FLUXNET_Shuttle[grepl(name_site, files_FLUXNET_Shuttle)]
   a <- read.csv(file)  
@@ -154,10 +164,15 @@ for (id in 1:nrow(site_info)) {
   }
   plot(a$NEE_VUT_REF)   # I should use QC=0, measured data
   
-  # a period of NEE at CN-Aro was abnormally high
+  # remove a period of NEE at CN-Aro was abnormally high
   if (name_site == "CN-Aro") {
     a$NEE_VUT_REF[a$YEAR == 2015 & between(a$DOY, 132, 144)] <- NA
     a$NEE_VUT_REF_QC[a$YEAR == 2015 & between(a$DOY, 132, 144)] <- NA
+  }
+  
+  # 6 sites, whose TS does not vary with concurrent TA and the mean TA of previous day (beta < 0.05), using the mean of TA and TS as ecosystem temperature. 
+  if (name_site %in% c("US-Tw1", "US-MBP", "US-ICh", "US-ICt", "DE-SfS", "AU-Ctr")) {
+    a$TS_F_MDS_1 <- (a$TS_F_MDS_1 + a$TA_F_MDS) / 2.0
   }
   
   # we decided to relax the SWC constrains
@@ -340,12 +355,6 @@ for (id in 1:nrow(site_info)) {
   ac$SW_IN <- a$SW_IN_F_MDS
   ac$GPP_DT <- a$GPP_DT_VUT_REF
   ac$GPP_NT <- a$GPP_NT_VUT_REF
-  
-  # 6 sites, whose TS does not vary with concurrent TA and the mean TA of previous day (beta < 0.05), using the mean of TA and TS as ecosystem temperature. 
-  if (name_site %in% c("US-Tw1", "US-MBP", "US-ICh", "US-ICt", "DE-SfS", "AU-Ctr")) {
-    ac$TS <- (ac$TS + ac$TA) / 2.0
-    a_measure_night_complete$TS <- (a_measure_night_complete$TA + a_measure_night_complete$TS) / 2.0
-  }
   
   # save the ac and a_measure_night_complete data
   write.csv(ac, file=file.path(dir_rawdata, "RespirationData", paste0(name_site, '_ac.csv')), row.names = F)

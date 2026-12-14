@@ -17,15 +17,6 @@ site_wesort <- unique(c(site_info$site_ID, site_sparkle$Site))
 site_shuttle$site_id[!site_shuttle$site_id %in% site_wesort]
 
 
-# "DE-Zrk" "FI-Ken" "FR-Tou" "IT-Cpz" "IT-Ro1" "IT-Ro2" "SE-St1" "US-Aud" "US-Ho3" "US-KLS" "US-NR3"
-# we have downloaded all the sites. 
-
-# ICOS's data: "IT-Cp2", IT-Ro1, IT-Ro2
-
-# not enough: SE-St1; "US-Ho3" harvested, "US-NR3"
-
-# why i did not use this one:  US-Aud; US-KLS; "DE-Zrk"; US-KFS(too bad data)?
-
 # explanation of why excluding sites with >= 8-year data and satisfy our site selection criteria
 # AU-Wrr	A wildfire burned through the tower site in January 2019, within its 2013–2021 record.
 # CA-Ca2	Douglas-fir stand clear-cut in winter 1999/2000; measurements began in 2000.
@@ -46,18 +37,27 @@ site_shuttle$site_id[!site_shuttle$site_id %in% site_wesort]
 # FR-LGt  bad data
 # CA-DBB  I removed this site because of its negative NEE during summer nighttime (abnormal). 
 # CN-Ash  I removed this site because of the same reason. 
-
-
+# SE-St1  not enough data
+# US-Ho3  harvested site 
+# US-NR3  a treeless ecosystem above the alpine treeline, sparse data. 
+  
+#----------------------------------------
+# Important decision made in 12/10/2026
+# We have to remove this site: US-Vcm, because of standing-clear fire disturbance in 2013. Reference: Hwang, K., Harpold, A. A., Tague, C. L., Lowman, L., Boisramé, G. F. S., Lininger, K. B., Sullivan, P. L., Manning, A., Graup, L., Litvak, M., Lewis, G., Miller, K., Brooks, P. D., & Barnard, H. R. (2023). Seeing the disturbed forest for the trees: Remote sensing is underutilized to quantify critical zone response to unprecedented disturbance. Earth’s Future, 11(8), e2022EF003314. 
+# DOI: 10.1029/2022EF003314
+# 
+# For site JP-Tak, we removed the years 1998:2012, because these years were affected by typhoon. Reference: Murayama et al. (2024). Interannual Variation and Trend of Carbon Budget Observed for More Than Two Decades at Takayama in a Cool-Temperate Deciduous Forest in Central Japan. Journal of Geophysical Research: Biogeosciences, 129. 
+# DOI: 10.1029/2023JG007769
+#
+# For site JP-Spp, we removed the years 1999:2005, because of Typhoon Songda in 09/2004, and observed infrastructure damage in 2005. Yamanoi, K., Mizoguchi, Y., & Utsugi, H. (2015). Effects of a windthrow disturbance on the carbon balance of a broadleaf deciduous forest in Hokkaido, Japan. Biogeosciences, 12, 6837–6851.
+# DOI: 10.5194/bg-12-6837-2015
 #-----------------------------------------
 # US-esm  weird higly fluctuating data
 # US-elm  weird higly fluctuating data
 
 
-# sites we have to exclude years
-# CA-DBB: 
-
 # check these sites
-# AT-Neu: this site is a managed agricultural and grassland. NEE is highly positive, distinct from other sites; it may have problems
+# AT-Neu: this site is a managed agricultural and grassland. NEE is highly positive, distinct from other sites. 
 
 
 # unzip files
@@ -118,9 +118,3 @@ for (zip_file in zip_files) {
 message("Done. Files saved to: ", out_dir)
 
 # file processing is done!
-#################################
-
-TS_scrren_table <- read.csv("/Users/junnawang/Downloads/soil-temperature-screentable.csv")
-bad_sites <- TS_scrren_table$Site[TS_scrren_table$verdict == "BAD"] 
-
-

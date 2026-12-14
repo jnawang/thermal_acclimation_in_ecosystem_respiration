@@ -8,7 +8,7 @@
 # this script takes 5 mins to run. 
 
 library(librarian)
-shelf(dplyr, lubridate, ggpubr, ggplot2, zoo, terra, corrplot, mblm, boot)
+shelf(dplyr, lubridate, ggpubr, ggplot2, zoo, terra, corrplot, mblm, boot, readxl)
 rm(list=ls())
 
 ####################Attention: change this directory based on your own directory of raw data
@@ -16,13 +16,32 @@ rm(list=ls())
 dir_rawdata <- '/Volumes/WZZ_disk/Thermal_Acclimation'
 ####################End Attention
 
+# add an option of using TA or TS
+temp_var = "TS"
+
 site_info <- read.csv(file.path('data', 'site_info.csv'))
+
+files_FLUXNET_Shuttle  <- list.files(path=file.path(dir_rawdata, 'SiteData', 'FLUXNET_Shuttle09102026', "unzip"), pattern = "_FLUXNET_ERA5_YY_", full.names = TRUE)
+ERA_TA <- read.csv(file.path("data", "era5_annual_TA_non_shuttle_2000_2025.csv"))
 
 #--------------------------------------------SOIL DATA-------------------------------------
 # get measured soil carbon data from AmeriFlux BIF data
 BIF <- read.csv(file.path(dir_rawdata, 'AMF_AA-Net_BIF_CCBY4_20251017.csv'))
 BIF.site <- BIF %>% filter(SITE_ID %in% site_info$site_ID) %>% filter(VARIABLE=='SOIL_CHEM_C_ORG') %>% group_by(SITE_ID) %>% summarise(soc_obs = mean(as.numeric(DATAVALUE), na.rm=T), .groups = 'drop')     # 26 sites
 # the unit of SOIL_CHEM_C_ORG: g C kg soil-1
+
+# more measured SOC data of top 30cm.
+soc_concentration <- read_excel(file.path(dir_rawdata, "Measured_SOC_review.xlsx"), sheet = "SOC concentration")
+
+# Depth-weighted mean SOC concentration between 0 and 30 cm
+mean_soc_concentration_0_30 <- soc_concentration %>%
+  filter(`Top (cm)` >= 0, `Bottom (cm)` <= 30) %>%
+  mutate(thickness_cm = `Bottom (cm)` - `Top (cm)`) %>%
+  group_by(site_ID) %>% summarise(soc_obs = mean(`Standardized SOC`, na.rm = TRUE), .groups = "drop") %>%
+  rename("SITE_ID" = "site_ID") %>% filter(!SITE_ID %in% BIF.site$SITE_ID)
+
+BIF.site <- rbind(BIF.site, mean_soc_concentration_0_30)
+
 
 # if no measured data available, we use GSOCmap1.5.0.tif
 # the unit of this product: total SOC stocks t/ha
@@ -32,14 +51,37 @@ GSOCmap <- terra::rast(file.path(dir_rawdata, 'GSOCmap1.5.0.tif'))
 # plot(GSOCmap)
 #
 xy <- data.frame(x=site_info$LONG, y=site_info$LAT)
-#
-stat.soil$GSOC <- terra::extract(GSOCmap, xy)$GSOCmap1.5.0
+# Extract SOC at exact site locations
+stat.soil$GSOC <- terra::extract(GSOCmap, xy)[[2]]
 
-# check how GSOC data are good
-# Compare these field data with map data, why I did not think of this method? # 27 sites
+#-------------
+# Identify missing sites
+missed <- which(is.na(stat.soil$GSOC))
+xy.missed <- xy[missed, , drop = FALSE]
+
+pt <- terra::vect(xy.missed, geom = c("x", "y"), crs = "EPSG:4326")
+# Create a 1-km buffer around each tower
+buffer <- terra::buffer(pt, width = 1000)
+
+# Extract SOC stock values within each buffer
+nearby <- terra::extract(GSOCmap, buffer, cells = TRUE)
+
+# Remove NA values
+nearby <- nearby %>% group_by(ID) %>% summarise(GSOC = mean(GSOCmap1.5.0, na.rm = T), .groups = "drop")
+
+# Convert NaN to NA if all pixels are missing
+nearby$GSOC[is.nan(nearby$GSOC)] <- NA_real_
+
+# Match extracted values to missing sites by ID
+stat.soil$GSOC[missed] <- nearby$GSOC[match(seq_along(missed), nearby$ID)]
+#----------------
+
+# Check how GSOC data are good
+# Compare these field data with map data, why I did not think of this method? # 28 sites
 tmp <- BIF.site %>% left_join(stat.soil, by=c('SITE_ID'='site_ID'))
-cor.test(tmp$soc_obs, tmp$GSOC)  # p-value = 0.02817, r = 0.4224124
+cor.test(tmp$soc_obs, tmp$GSOC)  # p-value = 0.003585, r = 0.4123727
 # plot(tmp$soc_obs, tmp$GSOC)
+
 
 # I need to do some corrections for GSOC
 model <- lm(data=tmp, GSOC ~ soc_obs)
@@ -102,11 +144,11 @@ for (i in 1:length(files)) {
   
   # use only the years with qualified data
   a_measure_night_complete <- read.csv(file.path(dir_rawdata, 'RespirationData', paste0(name_site, '_nightNEE.csv')))
-  good_years <- unique(a_measure_night_complete$YEAR)
+  good_years <- sort(unique(a_measure_night_complete$YEAR))
   
   # I have to gap fill TA, TS, and NEE, if needed.
   if (!"TA_gf" %in% colnames(ac)) {
-    T_gf <- ac %>% group_by(DOY, HOUR, MINUTE) %>% summarise(TA_gf=mean(TA, na.rm=T), TS_gf=mean(TS, na.rm=T), NEE_gf=mean(NEE, na.rm=T), .groups = 'drop')  # for gap fill only.    
+    T_gf <- ac %>% group_by(DOY, HOUR, MINUTE) %>% summarise(TA_gf=mean(TA, na.rm=T), TS_gf=mean(TS, na.rm=T), NEE_gf=mean(NEE_uStar_f, na.rm=T), .groups = 'drop')  # for gap fill only.    
     ac   <- ac %>% left_join(T_gf, by=c("DOY", "HOUR", "MINUTE"))
     #
     # I still need a standard gap-fill methods. 
@@ -116,8 +158,8 @@ for (i in 1:length(files)) {
     if (sum(is.na(ac$TS)) > 0) {
       ac$TS[is.na(ac$TS)] <- ac$TS_gf[is.na(ac$TS)]
     }
-    if (sum(is.na(ac$NEE)) > 0) {
-      ac$NEE[is.na(ac$NEE)] <- ac$NEE_gf[is.na(ac$NEE)]
+    if (sum(is.na(ac$NEE_uStar_f)) > 0) {
+      ac$NEE_uStar_f[is.na(ac$NEE_uStar_f)] <- ac$NEE_gf[is.na(ac$NEE_uStar_f)]
     } 
   }
   #
@@ -184,18 +226,61 @@ for (i in 1:length(files)) {
   stat.climate[i, 14] <- mean(data_1year_rg$TS)
   
   # Warming rates
+  # data_annual  <- ac %>% group_by(YEAR) %>% summarise(TA=mean(TA, na.rm=T), TS=mean(TS, na.rm=T), .groups = 'drop')
   data_annual  <- ac %>% filter(YEAR %in% good_years) %>% group_by(YEAR) %>% summarise(TA=mean(TA, na.rm=T), TS=mean(TS, na.rm=T), .groups = 'drop')
+  
+  # Remove annual TA in 2002 at the site CA-Ojp, because of too short observations in that year.
+  if (name_site == "CA-Ojp") { data_annual <- data_annual[data_annual$YEAR != 2002, ] }
+  
+  if (length(good_years) <= 15) {
+    if ( site_info$source[site_info$site_ID == name_site] == "FLUXNET_Shuttle" ) { 
+      file  <- files_FLUXNET_Shuttle[grepl(name_site, files_FLUXNET_Shuttle)]
+      ERA_data <- read.csv(file)
+    } else {
+      ERA_data <- ERA_TA %>% filter(site_ID == name_site) %>% rename("TIMESTAMP" = "year", "TA_ERA" = "era5_annual_mean_air_temperature_C")
+    }
+    years <- sort(unique(ERA_data$TIMESTAMP))
+    
+    left_years  <- sort(unique(years[years < min(good_years)]), decreasing = TRUE)
+    right_years <- sort(unique(years[years > max(good_years)]))
+    
+    years_used <- min(good_years):max(good_years)
+    for (ii in seq_len(max(length(left_years), length(right_years)))) {
+      if (length(years_used) >= 15L) break
+      
+      if (ii <= length(left_years)) {
+        years_used <- c(years_used, left_years[ii])
+      }
+      
+      if (length(years_used) < 15L && ii <= length(right_years)) {
+        years_used <- c(years_used, right_years[ii])
+      }
+    }
+    years_used <- sort(years_used)
+    data_annual <- tibble(YEAR = years_used) %>%
+      left_join(data_annual, by = "YEAR") %>%
+      left_join(ERA_data[, c("TIMESTAMP", "TA_ERA")], by = c("YEAR"="TIMESTAMP")) %>%
+      mutate(TA_source = if_else(is.na(TA), "TA_ERA", "AC"),
+             TA = coalesce(TA, TA_ERA)) %>%
+      select(-TA_ERA)    
+  }
+
   # stat.climate[i, 18:19] <- mblm_slope_test(x = data_annual$YEAR, y = data_annual$TA)[c("slope", "p_perm")]
   # stat.climate[i, 22:23] <- c(sens.slope(data_annual$TA)$estimates, sens.slope(data_annual$TA)$p.value) 
   # we finally decided to use linear regression, because it is closest to sens' slope and take account of missing years.
-  if (name_site == "CH-Aws") {
-    data_annual <- data_annual %>% filter(YEAR >= 2015)
-  }
   stat.climate[i, 18:19] <- summary(lm(data = data_annual, TA ~ YEAR))$coefficient[2, c(1, 4)]
+  
+  # US-BZo has only 8 years TA and it covers a sharp short-term TA drop. So, we used TA trends from nearby US-BZB of the same IGBP class. 
+  # if (name_site == "US-BZo") { stat.climate[i, 18:19] =  stat.climate[stat.climate$site_ID == "US-BZB", 18:19]   }
 }
 
-# correlation of these climatic variables?
-cor(stat.climate[, c(2:14, 18)])
+# Aridity index
+global_aridity_index <- terra::rast(file.path(dir_rawdata, 'Global_Aridity_Index.tif'))
+stat.climate <- left_join(data.frame(site_ID = site_info$site_ID), stat.climate, by = "site_ID") %>%
+  mutate(aridity = terra::extract(global_aridity_index, xy)[[2]] / 10000)       # unit conversion
+
+# correlation of these climatic variables
+cor(stat.climate[, c(2:14, 18, 20)])
 
 #---------------------------------------------------SPECTRAL DATA------------------------------------------------
 # Take a look at spectral data
@@ -277,11 +362,14 @@ corrplot(cor(data.spectral.tower[, 2:9]),
 # LAI, GPP are strongly related to NEE_day; try to use this. 
 
 #--------------------------------combine soil, climate, spectral, and thermal response strength data together-------------
-data.TAS_tot <- read.csv(file.path('data', 'outcome_temp.csv'))
-data.TAS_tot <- data.TAS_tot %>% rename("TAS_tot" = "TAS", "TAS_totp" = "TASp")
-data.TAS <- read.csv(file.path('data', 'outcome_temp_water_gpp.csv'))
 
-acclimation <- site_info[, 1:7] %>% left_join(stat.climate[, c(1:8, 18:19)], by = "site_ID") %>% 
+data.TAS_tot <- read.csv(file.path('data', paste0(temp_var, '_outcome_temp.csv')))
+data.TAS_tot <- data.TAS_tot %>% rename("TAS_tot" = "TAS", "TAS_totp" = "TASp")
+
+data.TAS <- read.csv(file.path('data', paste0(temp_var, '_outcome_temp_water_gpp.csv')))
+
+
+acclimation <- site_info[, 1:7] %>% left_join(stat.climate[, c(1:8, 18:20)], by = "site_ID") %>% 
   left_join(data.spectral[, c("ID", "EVI", "NDVI", "LAI", "GPP")], by=c("site_ID" = "ID")) %>% 
   left_join(stat.soil[, c('site_ID', 'SOC')], by = "site_ID") %>% 
   left_join(data.TAS_tot[, c('site_ID', 'TAS_tot', 'TAS_totp')], by = "site_ID") %>% 
@@ -289,4 +377,4 @@ acclimation <- site_info[, 1:7] %>% left_join(stat.climate[, c(1:8, 18:19)], by 
 
 #--------------------------------
 # output the data used for identify drivers of thermal acclimation
-write.csv(acclimation, file=file.path('data', 'acclimation_data.csv'), row.names = F)
+write.csv(acclimation, file=file.path('data', paste0(temp_var, '_acclimation_data.csv')), row.names = F)

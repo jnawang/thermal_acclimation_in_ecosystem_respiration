@@ -8,9 +8,9 @@ library(librarian)
 shelf(dplyr, ggplot2, tidyr)
 rm(list=ls())
 
-outcome_temp <- read.csv(file.path('data', 'outcome_temp.csv'))
+outcome_temp <- read.csv(file.path('data', 'TS_outcome_temp.csv'))
 
-outcome_temp_water_gpp <- read.csv(file.path('data', 'outcome_temp_water_gpp.csv'))
+outcome_temp_water_gpp <- read.csv(file.path('data', 'TS_outcome_temp_water_gpp.csv'))
 
 outcome <- data.frame(site_ID = outcome_temp$site_ID, TAS_tot = outcome_temp$TAS, TAS_totp = outcome_temp$TASp)
 
@@ -70,7 +70,7 @@ t.test(outcome$TAS_tot[outcome$IGBP %in% c("OSH", "SAV", "WSA")], mu=0)
 
 t.test(outcome$TAS_tot[outcome$IGBP %in% c("GRA", "ENF")], mu=0)  # -0.01019416; t = -2.3033, df = 51, p-value = 0.02537
 
-t.test(outcome$TAS_tot[outcome$IGBP %in% c("WET")], mu=0) # mean = 0.02151176; t = 2.6523, df = 17, p-value = 0.01676
+t.test(outcome$TAS_tot[outcome$IGBP %in% c("WET")], mu=0)  # mean = 0.02151176; t = 2.6523, df = 17, p-value = 0.01676
 
 t.test(outcome$TAS_tot[outcome$IGBP %in% c("EBF", "DBF", "MF", "DNF", "CSH")], mu=0) # mean = -0.003089561; t = -0.60929, df = 34, p-value = 0.5464
 
@@ -94,10 +94,12 @@ for (i in 1:length(Climate_classes)) {
 }
 
 t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Csa", "Csb")], mu=0)         # mean = -0.01505055, t = -1.2813, df = 13, p-value = 0.2225
-t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Bsh", "Bsk", "Bwk")], mu=0)  # mean = -0.0745507; t = -4.5193, df = 10, p-value = 0.00111
+t.test(outcome$TAS_tot[outcome$Climate_class %in% c("BSh", "BSk", "BWh", "BWk")], mu=0)  # mean = -0.0745507; t = -4.5193, df = 10, p-value = 0.00111
 
 
 # look at total response
+t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Af", "Aw", "Am")], mu=0)  
+t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Cfa", "Cfb", "Cfc")], mu=0)  
 t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Cfa", "Cfb", "Cfc")], mu=0)  
 t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Dfa", "Dfb")], mu=0)         
 t.test(outcome$TAS_tot[outcome$Climate_class %in% c("Dfc", "Dfd", "Dwc")], mu=0)  
@@ -113,15 +115,15 @@ cov(outcome$TAS_app, outcome$TAS)
 (var(outcome$TAS) + cov(outcome$TAS_app, outcome$TAS)) / var(outcome$TAS_tot)
 
 # total thermal responses are strongly correlate with climate and vegetation classes!
-summary(lm(data = outcome, TAS_tot ~ IGBP))  # OSH, SAV, WSA are significantly different. 
-summary(lm(data = outcome, TAS_tot ~ Climate_class))  # Bsh, Bsk, Bwk, Csa, Csb, and ET are significantly different. 
+summary(lm(data = outcome, TAS_tot ~ IGBP))           # OSH, SAV, WSA are significantly different. 
+summary(lm(data = outcome, TAS_tot ~ Climate_class))  # Bsh, Bsk, Bwk, and BWh are significantly negative; Am is significantly positive. 
 
 # Interestingly, direct thermal responses are not related to climate and vegetation classes!
 summary(lm(data = outcome, TAS ~ IGBP))           # p-value: 0.4322; not that important.
-summary(lm(data = outcome, TAS ~ Climate_class))  # p-value: 0.3564; not that important.
+summary(lm(data = outcome, TAS ~ Climate_class))  # p-value: 0.0003328; direct effect is significant for Am, BSh, and BWh.
 
-summary(lm(data = outcome, TAS_app ~ IGBP))           #  no sig;   p-value: 0.1297
-summary(lm(data = outcome, TAS_app ~ Climate_class))  #  yes sig;  p-value: 0.001091
+summary(lm(data = outcome, TAS_app ~ IGBP))           #  yes sig;  p-value: 6.397e-05
+summary(lm(data = outcome, TAS_app ~ Climate_class))  #  yes sig;  p-value: 2.821e-12
 
 #-------------------------------------------------------------------------------------------------------------------------------
 

@@ -6,7 +6,7 @@
 # Step 3: use all the data within that moving window to build an ER model. Use these parameter values as initial values of each year. 
 # Step 4: find a method to estimate missed values. It is likely linear interpolation. 
 
-# It takes about 2 days to finish the estimate of TAS; but on other computers it could take one week, depending on number of cores used.  
+# It takes about 3 days to finish the estimate of TAS on Mac pro; but on other computers it could take one week, depending on number of cores used.  
 # please install 'cmdstanr' before you run this script. 
 
 library(librarian)
@@ -125,12 +125,6 @@ for (id in 1:nrow(site_info)) {
     mutate(growing_year = case_when(DOY <= 366 ~ YEAR, 
                                     TRUE ~ YEAR - 1))
   
-  # remove the growing_year with incomplete data
-  # sites in southern hemisphere lose one year, because growing season crosses two years
-  if (name_site %in% c('AU-Tum', 'ZA-Kru')) {
-    a_measure_night_complete <- a_measure_night_complete %>% filter(between(growing_year, ac$YEAR[1], ac$YEAR[nrow(ac)] - 1))
-    ac <- ac %>% filter(between(growing_year, ac$YEAR[1], ac$YEAR[nrow(ac)] - 1))
-  }
   years <- sort(unique(a_measure_night_complete$growing_year))
   
   #---------------------------------DECIDE CONTROL YEAR, MOVING WINDOW SIZE, WINDOW NUMBERS------------------------------------
@@ -147,12 +141,19 @@ for (id in 1:nrow(site_info)) {
   }
   
   # decide control year: the year with growing-season TS closest to long-term mean. 
+  control_candidate_years <- ac %>%
+    filter(growing_year %in% years, is.finite(DOY)) %>%
+    group_by(growing_year) %>%
+    summarise(first_DOY = min(DOY), last_DOY = max(DOY), .groups = "drop") %>%
+    filter(first_DOY <= gStart, last_DOY >= gEnd) %>%
+    pull(growing_year)
+  
   result <- select_control_year(
     ac = ac,
     night_nee = a_measure_night_complete,
     gStart = gStart,
     gEnd = gEnd,
-    years = years
+    years = control_candidate_years
   )
   control_year <- result$control_year
   ac_yearly_gs <- result$yearly_table

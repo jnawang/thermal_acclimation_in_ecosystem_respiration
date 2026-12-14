@@ -6,7 +6,7 @@
 # Step 3: use all the data within that moving window to build an ER model. Use these parameter values as initial values of each year. 
 # Step 4: find a method to estimate missed values. It is likely linear interpolation. 
 
-# it takes about 2 days to run through this script; but on other computers it could take one week, depending on number of cores used. 
+# it takes about 3 days to run through this script on Mac pro; but on other computers it could take one week, depending on number of cores used. 
 # please install 'cmdstanr' before you run this script. 
 
 library(librarian)
@@ -47,7 +47,6 @@ for (id in 1:nrow(site_info)) {
   name_site <- site_info$site_ID[id]
   print(name_site)
 
-  # if (site_info$IGBP[id] != "WET") { next }
   #-------------------------------------------DATA PREPARATION--------------------------
   # read data
   path <- file.path(dir_rawdata, "RespirationData", paste0(name_site, '_nightNEE.csv'))
@@ -97,12 +96,6 @@ for (id in 1:nrow(site_info)) {
     mutate(growing_year = case_when(DOY <= 366 ~ YEAR, 
                                     TRUE ~ YEAR - 1))
   
-  # remove the growing_year with incomplete data
-  # sites in southern hemisphere lose one year, because growing season crosses two years
-  if (name_site %in% c('AU-Tum', 'ZA-Kru')) {
-    a_measure_night_complete <- a_measure_night_complete %>% filter(between(growing_year, ac$YEAR[1], ac$YEAR[nrow(ac)] - 1))
-    ac <- ac %>% filter(between(growing_year, ac$YEAR[1], ac$YEAR[nrow(ac)] - 1))
-  }
   years <- sort(unique(a_measure_night_complete$growing_year))
   
   #---------------------------------DECIDE CONTROL YEAR, MOVING WINDOW SIZE, WINDOW NUMBERS------------------------------------
@@ -119,12 +112,19 @@ for (id in 1:nrow(site_info)) {
   }
   
   # decide control year: the year with growing-season TS closest to long-term mean. 
+  control_candidate_years <- ac %>%
+    filter(growing_year %in% years, is.finite(DOY)) %>%
+    group_by(growing_year) %>%
+    summarise(first_DOY = min(DOY), last_DOY = max(DOY), .groups = "drop") %>%
+    filter(first_DOY <= gStart, last_DOY >= gEnd) %>%
+    pull(growing_year)
+  
   result <- select_control_year(
     ac = ac,
     night_nee = a_measure_night_complete,
     gStart = gStart,
     gEnd = gEnd,
-    years = years
+    years = control_candidate_years
   )
   control_year <- result$control_year
   ac_yearly_gs <- result$yearly_table
@@ -318,8 +318,8 @@ for (id in 1:nrow(site_info)) {
       data_subset$NEE_pred <- fitted(mod)[, "Estimate"]
       ER_obs_pred <- rbind(ER_obs_pred, data_subset[between(data_subset$DOY, window_start, window_end), ])
       
-      print(plot(data_subset$TS, data_subset$NEE, main = paste(name_site, iwindow, iyear, sep = '_')))
-      lines(data_subset$TS, data_subset$NEE_pred)
+      # print(plot(data_subset$TS, data_subset$NEE, main = paste(name_site, iwindow, iyear, sep = '_')))
+      # lines(data_subset$TS, data_subset$NEE_pred)
       
       # model parameters
       df_site_year_window[icount, sub("_Intercept$", "", names(brms::fixef(mod)[, "Estimate"]))] <- brms::fixef(mod)[, "Estimate"]
