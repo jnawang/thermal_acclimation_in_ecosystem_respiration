@@ -1,39 +1,42 @@
-This **README** includes how to run the scripts in this demonstration folder and how to reproduce the results for the AmeriFlux site: US-Kon in a manuscript on thermal responses in ecosystem respiration. The scripts have been tested using R version 4.3.2 on the platform aarch64-apple-darwin20
+# US-Kon thermal-response demo
 
-**Step 1**: Download the entire project in this github repo. If you only download this folder, you need to change the location of "dir_rawdata" to where you places the folder.
+This demo reproduces the site-level thermal response and future nighttime ecosystem respiration (ER) calculations for US-Kon. It uses the same FLUXNET Shuttle source as the main analysis. Run the commands below from the project root. The demo includes a snapshot of the shared helpers and the study tables used for D03 and D04.
 
-**Step 2**: To run these R scripts, some R packages such as amerifluxr, REddyProc, brms, and cmdstanr may not be installed automatically. In this case, users need to install them manually using devtools.
+## Setup
 
--   How to install amerifluxr? use devtools::install_github("chuhousen/amerifluxr")
+Install the R packages used by the scripts and configure [CmdStan through cmdstanr](https://mc-stan.org/cmdstanr/articles/cmdstanr.html).
 
--   How to install cmdstanr and CmdStan? please refer to this page: <https://mc-stan.org/cmdstanr/articles/cmdstanr.html>
+```r
+install.packages(c("brms", "car", "caret", "data.table", "dplyr", "ggplot2",
+                   "gslnls", "lubridate", "mgcv", "nlme", "randomForest",
+                   "rsample", "tibble", "tidyr", "zoo"))
+```
 
-**Step 3**: Please run the five R scripts starting with D0 in the numerical order. For each script, the time needed to run is listed in the beginning, but the actual running time is machine-dependent.
+## Run with the prepared inputs
 
-Here is the **introduction** of the 5 scripts:
+The folder includes `US-Kon_ac.csv`, `US-Kon_nightNEE.csv`, and `growing_season_feature_Shuttle_1site.csv`. Start with D02a and run each script in a separate R session.
 
-**D01**: Prepares data for fitting temperature-respiration curves for this site.
+```sh
+Rscript Demo_code_data_for_1site/D02a_estimate_total_TAS_use_moving_window.R
+Rscript Demo_code_data_for_1site/D02b_estimate_direct_TAS_use_moving_window.R
+Rscript Demo_code_data_for_1site/D03_identify_thermal_response_driver.R
+Rscript Demo_code_data_for_1site/D04_thermal_response_effect_on_future_ecosystem_respiration.R
+```
 
--   Exports 1 csv files containing gap-filled subhourly meteorological and NEE time series.
--   Exports 1 csv files containing measured high-quality subhourly nightlight NEE and corresponding meteorological data.
--   Exports 1 csv file containing the start and end date of growing seasons.
+| Script | Inputs and outputs |
+|---|---|
+| **D02a** | Uses the prepared meteorology and nighttime NEE to select a control year and estimate total TAS. Writes `outcome_temp_1site.csv` and `outcome_siteyear_temp_1site.csv`. |
+| **D02b** | Uses the prepared files and bundled ERA5-Land soil moisture to estimate direct TAS, accounting for soil moisture and the daytime NEE productivity proxy. Writes `outcome_temp_water_gpp_1site.csv` and `outcome_siteyear_temp_water_gpp_1site.csv`. |
+| **D03** | Fits driver models across sites using the bundled `TS_acclimation_data.csv`. Uses the full study table because a single site cannot identify cross-site drivers. Writes `varImp_plot.csv` and `partial_plot.csv`. |
+| **D04** | Uses the prepared files, D02a’s control year and total TAS, and the bundled monthly warming input. Fits reference-year curves within windows and applies the climate–vegetation GPP and long-term RECO adjustments using the bundled `GPP_change_ssp245_climate_IGBP.csv` and `outcome_siteperiod_longterm.csv`. Writes `acclimation_data_future_ssp245_1site.csv`. |
 
-**D02a**: Estimates *total* thermal response strength in ecosystem respiration using moving window methods.
+The scripts write results in the demo folder and replace earlier outputs with the same names. D02a, D02b, and D04 fit Bayesian models, so runtime depends on the machine and results can vary slightly.
 
--   Exports 2 csv files (outcome_siteyear_temp_1site.csv and outcome_temp_1site.csv) containing estimated *total* thermal response strength (TAS) for this site.
+## Optional D01 preprocessing
 
-**D02b**: Estimates *direct* thermal response strength in ecosystem respiration using moving window methods.
+Obtain the half-hourly US-Kon FLUXNET Shuttle file `AMF_US-Kon_FLUXNET_FLUXMET_HH_2004-2019_v1.3_r1.csv` and keep it outside the repository. Run D01 before D02a to regenerate the three prepared files.
 
--   Exports 2 csv files (outcome_siteyear_temp_water_gpp_1site.csv and outcome_temp_water_gpp_1site.csv) containing estimated *direct* thermal response strength (TAS) for this site.
-
-**D03**: Identifies drivers of direct and total thermal response strength using random forests.
-
--   Exports 2 csv files. One records relative importance of predictors (varImp_plot.csv). The other contains data for making partial dependence plot (partial_plot.csv).
-
-**D04**: Estimates the effects of *total* thermal responses on future (2041-2060) ecosystem respiration this site.
-
--   Exports 1 csv file containing projected future nighttime ecosystem respiration, with and without considering thermal response strength (acclimation_data_future_ssp245_1site.csv).
-
-**Note**: you may want to compare your results for this site with author's complete results for all sites in acclimation_data.csv and acclimation_data_future_ssp245.csv. Small differences between your result and that posted here at the fourth decimal place or lower are expected, because the parameters were estimated using a Bayesian method.
-
-It takes \~1 hour to finish running the five scripts on a MacBook Pro. Thank you!
+```sh
+US_KON_SHUTTLE_CSV="/path/to/AMF_US-Kon_FLUXNET_FLUXMET_HH_2004-2019_v1.3_r1.csv" \
+  Rscript Demo_code_data_for_1site/D01_filter_high_quality_night_respiration_FluxShuttle.R
+```

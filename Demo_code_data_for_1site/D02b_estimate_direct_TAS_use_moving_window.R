@@ -1,27 +1,37 @@
-# This script estimates direct thermal acclimation strength in ecosystem respiration using moving window methods.
-# Authors: Junna Wang, August and September, 2025
+# Estimate direct thermal response strength for US-Kon.
+# it takes ~30 minutes to finish. 
 
-# It takes about 20 minutes to finish the estimate of TAS. 
-# please install 'cmdstanr' before you run this script. 
-# to check if your result is close to the TRS values used in the publication, 
-# please compare them with TAS_tot (direct thermal response), TAS_totp (p value) in the file "acclimation_data.csv". 
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(lubridate)
+  library(ggplot2)
+  library(zoo)
+  library(gslnls)
+  library(brms)
+  library(nlme)
+})
+# Run from the repository root. THERMAL_DEMO_DIR overrides the demo directory.
+demo_dir <- Sys.getenv("THERMAL_DEMO_DIR", unset = "Demo_code_data_for_1site")
+if (!dir.exists(demo_dir)) stop("Demo folder not found: ", demo_dir)
+if (!interactive()) grDevices::pdf(NULL)
+set.seed(123)
+source(file.path(demo_dir, "00_functions.R"))
+site_info <- read.csv(file.path(demo_dir, "site_info.csv"))
+feature_gs <- read.csv(file.path(demo_dir, "growing_season_feature_Shuttle_1site.csv"))
+stopifnot(identical(site_info$site_ID, "US-Kon"), identical(feature_gs$site_ID, "US-Kon"))
 
-library(librarian)
-shelf(dplyr, lubridate, gslnls, caret, performance, ggpubr, ggplot2, zoo, bayesplot, brms, nlme)
-rm(list=ls())
-
-####################Attention: If you only download this folder, you need to change this directory to the location where you place this folder
-dir_rawdata <- 'Demo_code_data_for_1site'
-####################End Attention
-
-site_info <- read.csv(file.path(dir_rawdata, 'site_info.csv'))
-feature_gs <- read.csv(file.path(dir_rawdata, 'growing_season_feature_AmeriFlux_1site.csv'))
-
-swc_ERA5 <- read.csv(file.path(dir_rawdata, "ERA5_daily_swc_1990_2024_1site.csv"))
-swc_ERA5$date <- as.Date(swc_ERA5$date)   
+swc_ERA5 <- read.csv(file.path(demo_dir, "ERA5_daily_swc_1990_2024_1site.csv"))
+swc_ERA5$date <- as.Date(swc_ERA5$date)
 swc_ERA5$YEAR <- year(swc_ERA5$date)
 swc_ERA5$MONTH <- month(swc_ERA5$date)
 swc_ERA5$DAY <- day(swc_ERA5$date)
+
+fit_brms <- function(...) {
+  fit_dir <- tempfile("us_kon_fit_")
+  dir.create(fit_dir)
+  on.exit(unlink(fit_dir, recursive = TRUE), add = TRUE)
+  brms::brm(..., output_dir = fit_dir)
+}
 
 # outcome data frame
 outcome <- data.frame(site_ID = character(), RMSE = double(), R2 = double(), control_year = double(), window_size = integer(), 
@@ -37,25 +47,20 @@ priors_water <- brms::prior("normal(10, 10)", nlpar = "Hs", lb = 0, ub = 1000)
 
 priors_gpp <- brms::prior("normal(0.5, 2)", nlpar = "k2", lb = 0, ub = 10)
 
-# Below are sites whose inter-annual TS was not strongly correlated to inter-annual TA, so use TA to obtain TS by linear regression. 
-site_TS_issue <- c("BE-Bra", "CA-Cbo", "CA-Gro", "CA-Mer", "CA-Obs", "CA-TP3", "CH-Lae", "DE-RuC", "DE-SfS", "FI-Sod",
-                   "IT-Ren", "NL-Loo", "US-Bar", "US-BZB", "US-BZF", "US-BZS", "US-CMW", "US-GLE", "US-Ha2",
-                   "US-IB2", "US-Jo2", "US-KL2", "US-Kon", "US-LL1", "US-MBP", "US-Myb", "US-NC4", "US-Tw1", "US-ICt",
-                   "BE-Dor", "CA-TP4", "UK-AMo", "Ru-Fyo", "ZA-Kru", "IT-Tor")
-  
-for (i in 1:nrow(feature_gs)) {
-  
-  name_site <- feature_gs$site_ID[i]
+# add an option of using TA or TS
+temp_var = "TS"
+
+for (id in 1:nrow(site_info)) {
+  # id = 27
+  print(id)
+  name_site <- site_info$site_ID[id]
   print(name_site)
-  id = which(site_info$site_ID == name_site)
   
   #-------------------------------------------DATA PREPARATION--------------------------
   # read data
-  path <- file.path(dir_rawdata, paste0(name_site, '_nightNEE.csv'))
-  if (file.exists(path)) {
-    a_measure_night_complete <- read.csv(path)
-    ac <- read.csv(file.path(dir_rawdata, paste0(name_site, '_ac.csv')))
-  }
+  path <- file.path(demo_dir, paste0(name_site, '_nightNEE.csv'))
+  a_measure_night_complete <- read.csv(path)
+  ac <- read.csv(file.path(demo_dir, paste0(name_site, '_ac.csv')))
   if (site_info$SWC_use[id] == 'YES') {
     a_measure_night_complete <- a_measure_night_complete %>% filter(!is.na(SWC))
   }
@@ -71,23 +76,23 @@ for (i in 1:nrow(feature_gs)) {
     a_measure_night_complete <- a_measure_night_complete %>% left_join(swc_ERA5_site[, c('YEAR', 'MONTH', 'DAY', 'SWC')], by = c('YEAR', 'MONTH', 'DAY'))
     ac <- ac %>% left_join(swc_ERA5_site[, c('YEAR', 'MONTH', 'DAY', 'SWC')], by = c('YEAR', 'MONTH', 'DAY'))
     site_info$SWC_use[id] = 'YES'
+    # temporary, SWC in 2025 is not available for some sites
+    a_measure_night_complete <- a_measure_night_complete %>% filter(!is.na(SWC))
+    ac <- ac %>% filter(!is.na(SWC))
   }
   ###########################################
 
-  # For the 36 sites, obtain TS from simple linear regression of TA, in order to follow reviewer's suggestion
-  if (name_site %in% site_TS_issue) {
-    if (name_site %in% c("US-Tw1")) {
-      # slope will be too low if using ac data for the tropical and subtropical sites. 
-      mod_lm <- lm(data = a_measure_night_complete, TS ~ TA, na.action = na.omit)
-    } else {
-      # using data with TA > 0, because we focus on grouping season
-      mod_lm <- lm(data = ac[ac$TA > 0, ], TS ~ TA, na.action = na.omit)
+  if (temp_var == "TS") {
+    # if a site has no TS measurements
+    if (!"TS" %in% names(a_measure_night_complete) || all(is.na(a_measure_night_complete$TS))) {
+      next
     }
-    TS_pred <- predict(mod_lm, newdata = data.frame(TA = a_measure_night_complete$TA), na.action = na.pass)
-    a_measure_night_complete$TS[!is.na(TS_pred)] <- TS_pred[!is.na(TS_pred)]
-    TS_pred <- predict(mod_lm, newdata = data.frame(TA = ac$TA), na.action = na.pass)
-    ac$TS[!is.na(TS_pred)] <- TS_pred[!is.na(TS_pred)]
+  } else if (temp_var == "TA") {
+    a_measure_night_complete$TS <- a_measure_night_complete$TA
+    ac$TS <- ac$TA
   }
+  a_measure_night_complete <- a_measure_night_complete %>% filter(!is.na(TS) & !is.na(NEE))
+  
   
   # calculate daily daytime NEE and rolling average
   dt = 30  # minute
@@ -116,30 +121,38 @@ for (i in 1:nrow(feature_gs)) {
     mutate(growing_year = case_when(DOY <= 366 ~ YEAR, 
                                     TRUE ~ YEAR - 1))
   
-  # remove the growing_year with incomplete data
-  # sites in southern hemisphere lose one year, because growing season crosses two years
-  if (name_site %in% c('AU-Tum', 'ZA-Kru')) {
-    a_measure_night_complete <- a_measure_night_complete %>% filter(between(growing_year, ac$YEAR[1], ac$YEAR[nrow(ac)] - 1))
-    ac <- ac %>% filter(between(growing_year, ac$YEAR[1], ac$YEAR[nrow(ac)] - 1))
-  }
   years <- sort(unique(a_measure_night_complete$growing_year))
   
   #---------------------------------DECIDE CONTROL YEAR, MOVING WINDOW SIZE, WINDOW NUMBERS------------------------------------
   # get start and end dates of growing season
   gStart <- feature_gs$gStart[feature_gs$site_ID == name_site]
   gEnd <- feature_gs$gEnd[feature_gs$site_ID == name_site]
-  tStart <- feature_gs$tStart[feature_gs$site_ID == name_site]
-  tEnd <- feature_gs$tEnd[feature_gs$site_ID == name_site]
   
-  # Correct tStart and tEnd for sites with newly regressed TS
-  if (name_site %in% site_TS_issue) {
-    tStart <- quantile(ac$TS[between(ac$DOY, gStart, gEnd)], c(0.025), na.rm=T)
-    tEnd <- quantile(ac$TS[between(ac$DOY, gStart, gEnd)], c(0.975), na.rm=T)
+  if (temp_var == "TS") {
+    tStart <- feature_gs$tsStart[feature_gs$site_ID == name_site]
+    tEnd <- feature_gs$tsEnd[feature_gs$site_ID == name_site]
+  } else if (temp_var == "TA") {
+    tStart <- feature_gs$taStart[feature_gs$site_ID == name_site]
+    tEnd <- feature_gs$taEnd[feature_gs$site_ID == name_site]    
   }
   
   # decide control year: the year with growing-season TS closest to long-term mean. 
-  ac_yearly_gs <- ac %>% filter(between(DOY, gStart, gEnd)) %>% filter(growing_year %in% years) %>% group_by(growing_year) %>% summarise(TS=mean(TS, na.rm=T))
-  control_year <- ac_yearly_gs$growing_year[which.min(abs(ac_yearly_gs$TS - mean(ac_yearly_gs$TS)))]
+  control_candidate_years <- ac %>%
+    filter(growing_year %in% years, is.finite(DOY)) %>%
+    group_by(growing_year) %>%
+    summarise(first_DOY = min(DOY), last_DOY = max(DOY), .groups = "drop") %>%
+    filter(first_DOY <= gStart, last_DOY >= gEnd) %>%
+    pull(growing_year)
+  
+  result <- select_control_year(
+    ac = ac,
+    night_nee = a_measure_night_complete,
+    gStart = gStart,
+    gEnd = gEnd,
+    years = control_candidate_years
+  )
+  control_year <- result$control_year
+  ac_yearly_gs <- result$yearly_table
   
   # determine moving window size and number of windows
   if (dt == 30) {
@@ -152,8 +165,8 @@ for (i in 1:nrow(feature_gs)) {
   window_size <- 14
   
   # use non-overlapping windows and determine number of windows for growing season
-  nwindow <- max(round((gEnd - gStart + 1) / window_size), 1)
-  
+  nwindow <- max(ceiling((gEnd - gStart + 1) / window_size), 1)
+
   #------------------------------------PREPARE FOR formula, stprm, priors of ER models---------------------------------
   if (site_info$SWC_use[id] == 'YES') {
     # for brm models
@@ -175,14 +188,14 @@ for (i in 1:nrow(feature_gs)) {
   df_site_year_window <- data.frame(site_ID = character(), growing_year = integer(), window = character(), nobsv = integer(), extend_days = integer(),  
                                     alpha = double(), beta = double(), C0 = double(), Hs = double(), k2 = double(), TS = double(), ERref = double(), lnRatio = double())
   ER_obs_pred <- data.frame()
-  
-  #------------------------------------FIT ER MODELS FOR EACH YEAR AND WINDOWS WITH BRM METHOD---------------------------------
+
+#------------------------------------FIT ER MODELS FOR EACH YEAR AND WINDOWS WITH BRM METHOD---------------------------------
   icount = 0
   for (iwindow in 1:nwindow) {
     window_start = gStart + window_size*(iwindow-1)
-    window_end = min(gStart + window_size*iwindow, gEnd)
+    window_end = min(gStart + window_size*iwindow - 1, gEnd)
     
-    ac_yearly_window <- ac %>% filter(between(DOY, window_start, window_end)) %>% group_by(growing_year) %>% summarise(TS=mean(TS, na.rm=T))
+    ac_yearly_window <- ac %>% filter(between(DOY, window_start, window_end)) %>% group_by(growing_year) %>% summarise(TS=mean(TS))
     if (!between(mean(ac_yearly_window$TS, na.rm=T), max(tStart, 2.0), tEnd) & nwindow > 1) {
       next
     }
@@ -205,11 +218,11 @@ for (i in 1:nrow(feature_gs)) {
     }
     
     # call the brm model to estimate parameters; this step takes much longer time.
-    mod0 <- brms::brm(brms::bf(frmu, param, nl = TRUE),
+    mod0 <- fit_brms(brms::bf(frmu, param, nl = TRUE),
                       prior = priors, data = data, iter = 2000, cores =4, chains = 4, backend = "cmdstanr",
                       control = list(adapt_delta = 0.95, max_treedepth = 15), refresh = 0) # , silent = 2
     # print(summary(mod0), digits = 3)
-    
+
     # use this result as prior of each year
     priors$prior[priors$nlpar == 'alpha'] <- paste0("normal(", brms::fixef(mod0)["alpha_Intercept", "Estimate"], ", 1.0)")
     priors$prior[priors$nlpar == 'beta'] <- paste0("normal(", brms::fixef(mod0)["beta_Intercept", "Estimate"], ", 0.1)")
@@ -219,7 +232,7 @@ for (i in 1:nrow(feature_gs)) {
     if (site_info$SWC_use[id] == 'YES') {
       priors$prior[priors$nlpar == 'Hs'] <- paste0("normal(", brms::fixef(mod0)["Hs_Intercept", "Estimate"], ", 10)")
     } 
-    
+
     # get reference temperature, SWC, and NEEday of each window
     TSref <- mean(ac$TS[between(ac$DOY, window_start, window_end)], na.rm=T)
     NEEdayref <- mean(ac_day$NEE_daytime[between(ac_day$DOY, window_start, window_end)], na.rm=T)
@@ -241,6 +254,53 @@ for (i in 1:nrow(feature_gs)) {
       
       # determine if there are enough data for the regression of each year
       data_subset <- data[data$growing_year == iyear, ]
+      
+      # Determine if there are long-gaps during this window-year. 
+      # All eligible nighttime records; polar days are automatically excluded
+      night_ac <- ac %>% filter(growing_year == iyear, between(DOY, window_start, window_end), !daytime)
+      if (nrow(night_ac) == 0) { next }
+      
+      # ---------- Day-based gaps ----------
+      window_days   <- sort(unique(night_ac$DOY))
+      observed_days <- unique(data_subset$DOY[!is.na(data_subset$NEE)])
+      day_gap       <- !window_days %in% observed_days
+      
+      total_gap_fraction_day <- mean(day_gap)
+      
+      day_runs <- rle(day_gap)
+      max_gap_days <- if (any(day_runs$values)) {
+        max(day_runs$lengths[day_runs$values])
+      } else 0
+      
+      max_gap_fraction_day <- max_gap_days / length(window_days)
+      
+      # ---------- Hourly-record-based gaps ----------
+      night_records <- night_ac %>%
+        distinct(YEAR, MONTH, DAY, HOUR, MINUTE) %>%
+        left_join(
+          data_subset %>%
+            filter(!is.na(NEE)) %>%
+            distinct(YEAR, MONTH, DAY, HOUR, MINUTE) %>%
+            mutate(observed = TRUE),
+          by = c("YEAR", "MONTH", "DAY", "HOUR", "MINUTE")
+        ) %>%
+        arrange(YEAR, MONTH, DAY, HOUR, MINUTE) %>%
+        mutate(is_gap = is.na(observed))
+      
+      total_gap_fraction_hour <- mean(night_records$is_gap)
+      
+      hour_runs <- rle(night_records$is_gap)
+      max_gap_records <- if (any(hour_runs$values)) {
+        max(hour_runs$lengths[hour_runs$values])
+      } else 0
+      
+      max_gap_fraction_hour <- max_gap_records / nrow(night_records)      
+
+      # Skip this window-year when either condition is violated
+      if ((total_gap_fraction_day > 0.75 || max_gap_fraction_day > 0.5) & 
+          (total_gap_fraction_hour > 0.75 || max_gap_fraction_hour > 0.5)) {
+        next
+      }
       
       # two rules are needed:
       # rule 1: total number of points > 100. 
@@ -267,9 +327,10 @@ for (i in 1:nrow(feature_gs)) {
       # ensure nighttime NEE is positive
       if (median(data_subset$NEE) < 0.2 | mean(data_subset$NEE) < 0.2) { next }
       
-      mod <- try(brms::brm(brms::bf(frmu, param, nl = TRUE),
-                           prior = priors, data = data_subset, iter = 1000, cores =4, chains = 4, backend = "cmdstanr", 
-                           control = list(adapt_delta = 0.90, max_treedepth = 15), refresh = 0)) # , silent = 2
+      #
+      mod <- try(fit_brms(brms::bf(frmu, param, nl = TRUE),
+                       prior = priors, data = data_subset, iter = 1000, cores =4, chains = 4, backend = "cmdstanr", 
+                       control = list(adapt_delta = 0.90, max_treedepth = 15), refresh = 0)) # , silent = 2
       
       if (!inherits(mod, "try-error")) {
         # cmdfit <- mod$fit
@@ -284,11 +345,11 @@ for (i in 1:nrow(feature_gs)) {
       
       # if brm models fail or have divergent transitions, try another time
       if (failed_brm) {
-        mod <- try(brms::brm(brms::bf(frmu, param, nl = TRUE),
+        mod <- try(fit_brms(brms::bf(frmu, param, nl = TRUE),
                              prior = priors, data = data_subset, iter = 4000, cores =4, chains = 4, backend = "cmdstanr", 
                              control = list(adapt_delta = 0.98, max_treedepth = 15), refresh = 0)) # , silent = 2
       }
-      
+
       # extract model results
       data_subset$NEE_pred <- fitted(mod)[, "Estimate"]
       ER_obs_pred <- rbind(ER_obs_pred, data_subset[between(data_subset$DOY, window_start, window_end), ])
@@ -304,7 +365,7 @@ for (i in 1:nrow(feature_gs)) {
       
       # ER at reference temperature, water, and NEEday conditions
       df_ERref <- fitted(mod, newdata=data_ref)
-      df_site_year_window$ERref[icount] <- ifelse(df_ERref[, "Estimate"] <  df_ERref[, "Est.Error"], NA, df_ERref[, "Estimate"])
+      df_site_year_window$ERref[icount] <- ifelse(df_ERref[, "Estimate"] < 0.5 * df_ERref[, "Est.Error"], NA_real_, df_ERref[, "Estimate"])
       
       if (iyear == control_year) {
         ERref_control <- df_site_year_window$ERref[icount]
@@ -315,20 +376,21 @@ for (i in 1:nrow(feature_gs)) {
     # if no data in a control year during this window, use average ER across years as the reference conditions
     if (is.na(ERref_control)) {
       irow_site_window <- which(df_site_year_window$site_ID == name_site & df_site_year_window$window == paste(window_start, window_end, sep='_'))
-      ERref_control <- mean(df_site_year_window$ERref[irow_site_window], na.rm=T)
+      ERref_control <- median(df_site_year_window$ERref[irow_site_window], na.rm=T)
     }
     
     df_site_year_window$lnRatio[(icount-length(years) + 1):icount] <- log(df_site_year_window$ERref[(icount-length(years) + 1):icount] / ERref_control)
     
     # remove unrealistic extreme values due to potentially large gaps; this only affects a few sites
     x <- df_site_year_window$lnRatio[(icount-length(years) + 1):icount]
-    outlier <- boxplot.stats(x, coef = 3)$out
-    id.remove <- match(outlier[abs(outlier) > 1.5], x)
-    if (length(id.remove) > 0) {
-      df_site_year_window <- df_site_year_window[-(icount - length(years) + id.remove), ]
-      icount <- icount - length(id.remove)
+    if (sum(is.na(x)) >= 5) {
+      outlier <- boxplot.stats(x, coef = 3)$out
+      id.remove <- match(outlier[abs(outlier) > 1.5], x)
+      if (length(id.remove) > 0) {
+        df_site_year_window <- df_site_year_window[-(icount - length(years) + id.remove), ]
+        icount <- icount - length(id.remove)
+      }
     }
-    
   }
   # end of each window
   outcome_siteyear <- rbind(outcome_siteyear, df_site_year_window)
@@ -340,7 +402,7 @@ for (i in 1:nrow(feature_gs)) {
   print(plot)
   
   outcome[id, "site_ID"] <- name_site
-  outcome[id, c("RMSE", "R2")] <- postResample(pred = ER_obs_pred$NEE_pred, obs = ER_obs_pred$NEE)[1:2]
+  outcome[id, c("RMSE", "R2")] <- caret::postResample(pred = ER_obs_pred$NEE_pred, obs = ER_obs_pred$NEE)[1:2]
   outcome[id, c("control_year", "window_size", "nwindow")] <- c(control_year, window_size, nwindow)
   
   # take account of potential autocorrelation across years
@@ -352,6 +414,6 @@ for (i in 1:nrow(feature_gs)) {
 }
 # end of each site
 
-write.csv(outcome, file = file.path(dir_rawdata, 'outcome_temp_water_gpp_1site.csv'), row.names = F)
-write.csv(outcome_siteyear, file = file.path(dir_rawdata, 'outcome_siteyear_temp_water_gpp_1site.csv'), row.names = F)
-
+stopifnot(identical(outcome$site_ID, "US-Kon"), all(is.finite(outcome$TAS)), nrow(outcome_siteyear) > 0)
+write.csv(outcome, file.path(demo_dir, "outcome_temp_water_gpp_1site.csv"), row.names = FALSE)
+write.csv(outcome_siteyear, file.path(demo_dir, "outcome_siteyear_temp_water_gpp_1site.csv"), row.names = FALSE)
