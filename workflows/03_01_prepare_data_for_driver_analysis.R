@@ -13,7 +13,8 @@ rm(list=ls())
 
 ####################Attention: change this directory based on your own directory of raw data
 # dir_rawdata <- '/Volumes/MaloneLab/Research/Stability_Project/Thermal_Acclimation'
-dir_rawdata <- '/Volumes/WZZ_disk/Thermal_Acclimation'
+# (or set the environment variable TAS_DIR_RAWDATA)
+dir_rawdata <- Sys.getenv("TAS_DIR_RAWDATA", '/Volumes/WZZ_disk/Thermal_Acclimation')
 ####################End Attention
 
 # add an option of using TA or TS
