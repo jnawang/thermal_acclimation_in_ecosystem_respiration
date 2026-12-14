@@ -62,9 +62,9 @@ for (id in site_ids) {
   # get the exact time zone, not using daylight saving so choose a winter date
   tz <- tz_offset(as.Date("2000-01-01"), tz_lookup_coords(lat=lat_site, lon=long_site, method='accurate'))
   if (tz$utc_offset_h > 0) {
-    tz_site  <- paste0('GMT-', tz$utc_offset_h)
+    tz_site  <- paste0('Etc/GMT-', tz$utc_offset_h)
   } else {
-    tz_site  <- paste0('GMT+', -tz$utc_offset_h)
+    tz_site  <- paste0('Etc/GMT+', -tz$utc_offset_h)
   }
   
   # get sunrise and sunset time
