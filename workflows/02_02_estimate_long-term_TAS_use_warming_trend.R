@@ -727,7 +727,7 @@ summary(lm(TAS_warming ~ TAS_tot + lnGPP_trend_1C + Climate_class_new + 0, data 
 
 summary(lm(lnRECO_trend ~ lnGPP_trend, data = outcome_siteperiod))  # RECO trend is strongly affected by GPP trend. 
 
-write.csv(outcome_siteperiod, file.path("data", "outcome_siteperiod_longterm.csv"), rownames = FALSE)
+write.csv(outcome_siteperiod, file.path("data", "outcome_siteperiod_longterm.csv"), row.names = FALSE)
 
 
 ##############################Below are only used for project historical RECO change##########################
