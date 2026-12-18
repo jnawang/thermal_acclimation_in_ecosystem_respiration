@@ -15,7 +15,8 @@ library(suncalc)
 
 rm(list = ls())
 
-dir_rawdata <- "/Volumes/WZZ_disk/Thermal_Acclimation"
+# (or set the environment variable TAS_DIR_RAWDATA)
+dir_rawdata <- Sys.getenv("TAS_DIR_RAWDATA", "/Volumes/WZZ_disk/Thermal_Acclimation")
 additional_dir <- file.path(dir_rawdata, "additional_data")
 output_dir <- file.path(dir_rawdata, "RespirationData")
 graph_dir <- "graphs"

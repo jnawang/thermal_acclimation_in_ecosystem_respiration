@@ -5,7 +5,8 @@ rm(list=ls())
 set.seed(123)
 ####################Attention: change this directory based on your own directory of raw data
 # dir_rawdata <- '/Volumes/MaloneLab/Research/Stability_Project/Thermal_Acclimation'
-dir_rawdata <- '/Volumes/WZZ_disk/Thermal_Acclimation'
+# (or set the environment variable TAS_DIR_RAWDATA)
+dir_rawdata <- Sys.getenv("TAS_DIR_RAWDATA", '/Volumes/WZZ_disk/Thermal_Acclimation')
 # dir_rawdata <- '/Users/junnawang/YaleLab/data_server'
 ####################End Attention
 
@@ -726,7 +727,7 @@ summary(lm(TAS_warming ~ TAS_tot + lnGPP_trend_1C + Climate_class_new + 0, data 
 
 summary(lm(lnRECO_trend ~ lnGPP_trend, data = outcome_siteperiod))  # RECO trend is strongly affected by GPP trend. 
 
-write.csv(outcome_siteperiod, file.path("data", "outcome_siteperiod_longterm.csv"), rownames = FALSE)
+write.csv(outcome_siteperiod, file.path("data", "outcome_siteperiod_longterm.csv"), row.names = FALSE)
 
 
 ##############################Below are only used for project historical RECO change##########################

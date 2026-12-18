@@ -10,7 +10,8 @@ rm(list=ls())
 source(file.path("workflows", "00_functions.R"))
 ####################Attention: change this directory based on your own directory of raw data
 # dir_rawdata <- '/Volumes/MaloneLab/Research/Stability_Project/Thermal_Acclimation'
-dir_rawdata <- '/Volumes/WZZ_disk/Thermal_Acclimation'
+# (or set the environment variable TAS_DIR_RAWDATA)
+dir_rawdata <- Sys.getenv("TAS_DIR_RAWDATA", '/Volumes/WZZ_disk/Thermal_Acclimation')
 ####################End Attention
 shuttle_dir = file.path(dir_rawdata, 'SiteData', 'FLUXNET_Shuttle09102026', "unzip")
 
@@ -24,8 +25,15 @@ site_info <- read.csv(file.path('data', 'site_info.csv'))
 
 feature_gs <- data.frame(site_ID=character(), gStart=double(), gEnd=double(), taStart=double(), taEnd=double(), tsStart=double(), tsEnd=double(), nyear=integer())  # growing season feature
 
+# process every site, or only the sites named (space-separated) by the environment variable
+# TAS_SITES; the growing-season table written at the end then holds only those sites
+tas_sites <- strsplit(Sys.getenv("TAS_SITES"), "[[:space:]]+")[[1]]
+tas_sites <- tas_sites[nzchar(tas_sites)]
+stopifnot(all(tas_sites %in% site_info$site_ID))
+site_ids <- if (length(tas_sites)) which(site_info$site_ID %in% tas_sites) else 1:nrow(site_info)
+
 # put a for loop here 
-for (id in 1:nrow(site_info)) {
+for (id in site_ids) {
   # id = 95
   print(id)
   data_source <- site_info$source[id]
