@@ -177,7 +177,7 @@ JP-SMF,35.261528,137.07875,212,MF,Cfa,1543,FLUXNET_Shuttle,,,,,,,,,,,,,,YES
 JP-Spp,42.986843,141.38533,173,DBF,Dfb,1215,FLUXNET_Shuttle,1999:2005,,,,,,,,,,major disturbances in 2004,,,YES
 JP-Ta2,36.140038,137.37071,800,ENF,Dfb,1760,FLUXNET_Shuttle,2005,,,,,,,,,,first year measurements,,,YES
 JP-Tak,36.146168,137.42311,1425,DBF,Dfb,2483,FLUXNET_Shuttle,1998:2012,,,,,,,,,,strong effect of typoon and recovery,,,NO
-JP-Tef,45.05581,142.10712,79.47,DNF,Dfb,926,FLUXNET_Shuttle,,,,,,,,,,,,,,YES
+JP-Tef,45.05581,142.10712,79.47,DNF,Dfb,926,FLUXNET_Shuttle,2001:2012,,,,,,,,,,clear-cutting in 2003,,,YES
 JP-Tmd,42.735912,141.52315,117,DBF,Dfb,1738,FLUXNET_Shuttle,2005:2013,,,,,,,,,,disturbance effect in these years,,,YES
 JP-Yms,34.79028,135.84094,220,DBF,Cfa,1384,FLUXNET_Shuttle,,,,,,,,,,,,,,NO
 JP-Ynf,26.751,128.21266,213,EBF,Cfa,2611,FLUXNET_Shuttle,2018,,,,,,,,,,too little scattered data in 2018,,,YES

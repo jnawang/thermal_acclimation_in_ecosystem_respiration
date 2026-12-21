@@ -343,7 +343,7 @@ for (id in 1:nrow(site_info)) {
     
     # remove unrealistic extreme values due to potentially large gaps; this only affects a few sites
     x <- df_site_year_window$lnRatio[(icount-length(years) + 1):icount]
-    if (sum(is.na(x)) >= 5) {
+    if (sum(is.finite(x)) >= 5) {
       outlier <- boxplot.stats(x, coef = 3)$out
       id.remove <- match(outlier[abs(outlier) > 1.5], x)
       if (length(id.remove) > 0) {
@@ -378,5 +378,5 @@ for (id in 1:nrow(site_info)) {
 
 # end of each site
 stopifnot(identical(outcome$site_ID, "US-Kon"), all(is.finite(outcome$TAS)), nrow(outcome_siteyear) > 0)
-write.csv(outcome, file.path(demo_dir, "outcome_temp_1site.csv"), row.names = FALSE)
-write.csv(outcome_siteyear, file.path(demo_dir, "outcome_siteyear_temp_1site.csv"), row.names = FALSE)
+write.csv(outcome, file.path(demo_dir, "TS_outcome_temp_1site.csv"), row.names = FALSE)
+write.csv(outcome_siteyear, file.path(demo_dir, "TS_outcome_siteyear_temp_1site.csv"), row.names = FALSE)

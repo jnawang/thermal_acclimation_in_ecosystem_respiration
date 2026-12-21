@@ -16,7 +16,7 @@ source(file.path(demo_dir, "00_functions.R"))
 
 
 #############################Attention##########################################
-# modify this line to use your own path of hourly FLUXNET shuttle data
+# Set raw_csv to the path of your half-hourly FLUXNET Shuttle data file.
 raw_csv <- file.path(
   "/Volumes", "WZZ_disk", "Thermal_Acclimation", "SiteData",
   "FLUXNET_Shuttle09102026", "unzip",
@@ -25,7 +25,7 @@ raw_csv <- file.path(
 ########################End of Attention########################################
 
 if (!file.exists(raw_csv)) {
-  stop("Set US_KON_SHUTTLE_CSV to the local US-Kon half-hourly Shuttle CSV.")
+  stop("Set raw_csv in this script to the local US-Kon half-hourly Shuttle CSV. File not found: ", raw_csv)
 }
 site_id <- "US-Kon"
 site_info <- read.csv(file.path(demo_dir, "site_info.csv"))

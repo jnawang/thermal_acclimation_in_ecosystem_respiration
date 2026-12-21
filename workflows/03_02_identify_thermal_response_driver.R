@@ -9,7 +9,9 @@ shelf(dplyr, ggplot2, corrplot, MuMIn, fBasics, car, lme4, vip, randomForest, ca
 rm(list=ls())
 
 # add an option of using TA or TS
-temp_var = "TS"
+# (environment variable TAS_TEMP_VAR, default "TS")
+temp_var <- Sys.getenv("TAS_TEMP_VAR", "TS")
+stopifnot(temp_var %in% c("TS", "TA"))
 #
 acclimation <- read.csv(file.path('data', paste0(temp_var, '_acclimation_data.csv')))
 

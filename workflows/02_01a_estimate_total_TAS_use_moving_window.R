@@ -366,7 +366,7 @@ for (id in site_ids) {
     
     # remove unrealistic extreme values due to potentially large gaps; this only affects a few sites
     x <- df_site_year_window$lnRatio[(icount-length(years) + 1):icount]
-    if (sum(is.na(x)) >= 5) {
+    if (sum(is.finite(x)) >= 5) {
       outlier <- boxplot.stats(x, coef = 3)$out
       id.remove <- match(outlier[abs(outlier) > 1.5], x)
       if (length(id.remove) > 0) {

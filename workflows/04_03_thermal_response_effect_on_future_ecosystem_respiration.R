@@ -30,8 +30,11 @@ feature_gs_Self_compile <- read.csv(file.path('data', 'growing_season_feature_se
 #
 feature_gs <- rbind(feature_gs, feature_gs_AmeriFlux, feature_gs_Shuttle, feature_gs_Self_compile)
 
-#
-temp_var = "TS"
+# add an option of using TA or TS
+# (environment variable TAS_TEMP_VAR, default "TS")
+temp_var <- Sys.getenv("TAS_TEMP_VAR", "TS")
+stopifnot(temp_var %in% c("TS", "TA"))
+
 outcome <- read.csv(file.path("data", paste0(temp_var, "_outcome_temp.csv")))
 acclimation <- read.csv(file.path("data", paste0(temp_var, "_acclimation_data.csv")))
 #
@@ -327,18 +330,8 @@ for (i in seq_along(files)) {
 }
 #
 
-# # WINDOW-FIRST CHANGE 11: Save reference selection and window diagnostics.
-# saveRDS(
-#   list(year_selection = bind_rows(year_selection),
-#        window_year = bind_rows(window_year_results),
-#        window = bind_rows(window_results)),
-#   file.path("data", "acclimation_data_future_ssp245_reference_years.rds")
-# )
-
-
-
 ###################adding long-term effect correction##########
-# acclimation <- read.csv(file.path("data", "acclimation_data_future_ssp245.csv"))
+# acclimation <- read.csv(file.path("data", "TS_acclimation_data_future_ssp245.csv"))
 # acclimation <- acclimation %>% select(-any_of(c("GPP_ratio_mean", "lnGPP_change", "lnRECO_change_remaining_pred",
 #                                                 "RECO_change_remaining_pred", "RECO_change_longterm", "RECO_change_longterm_a")))
 
@@ -366,47 +359,54 @@ acclimation <- acclimation %>% left_join(GPP_change[, c("Climate_class_new", "IG
   
   
 # adding a decadal correction
-outcome_siteperiod <- read.csv(file.path("data", "outcome_siteperiod_longterm.csv"))
-outcome_siteperiod <- outcome_siteperiod %>% filter(nyear_TAS >= 20 & nyear_GPP >= 15)
+outcome_siteperiod <- read.csv(file.path("data", paste0(temp_var, "_outcome_siteperiod_longterm.csv")))
+# outcome_siteperiod <- outcome_siteperiod %>% filter(nyear_TAS >= 20 & nyear_GPP >= 15)
 
 # outcome_siteperiod$Climate_class_new[outcome_siteperiod$Climate_class_new == "Subarctic"] <- "Continental"
 #
 outcome_siteperiod$lnRECO_change <- outcome_siteperiod$lnRECO_trend * outcome_siteperiod$nyear_TAS
 outcome_siteperiod$lnGPP_change <- outcome_siteperiod$lnGPP_trend * outcome_siteperiod$nyear_TAS
 outcome_siteperiod$lnER_warming <- outcome_siteperiod$lnER_warming_10yr * outcome_siteperiod$nyear_TAS / 10.0
-outcome_siteperiod$dT <- outcome_siteperiod$warming_rate * outcome_siteperiod$nyear_TAS
+outcome_siteperiod$dT <- outcome_siteperiod$warming_rate_TA * outcome_siteperiod$nyear_TAS
+if (temp_var == "TS") {
+  outcome_siteperiod$dT <- outcome_siteperiod$dT * outcome_siteperiod$TS_TA
+}
 outcome_siteperiod$TAS_tot_warming <- outcome_siteperiod$TAS_tot * outcome_siteperiod$dT
 
 outcome_siteperiod$lnRECO_change_remaining <- outcome_siteperiod$lnRECO_change - outcome_siteperiod$lnER_warming - outcome_siteperiod$TAS_tot_warming
-fit_remaining <- lm(data = outcome_siteperiod, lnRECO_change_remaining ~ Climate_class_new:lnGPP_change + 0)  # + Climate_class_new + 0
+fit_remaining <- lm(data = outcome_siteperiod, lnRECO_change_remaining ~ lnGPP_change + 0) 
 summary(fit_remaining)
 table(outcome_siteperiod$Climate_class_new)
-# only the slope of lnGPP_change, intercepts for Arid & semi-arid, and Continental are significant. 
-# intercepts for other climates are nonsignificant due to inadequate data. We thus used 0 intercept for other climates
+
+acclimation$lnRECO_change_remaining_pred <- predict(fit_remaining, newdata = acclimation, na.action = na.pass)
 
 
-## classify other climates without observations as the polar climate  
-is_polar <- acclimation$Climate_class_new %in% c("Polar", "Subarctic", "Tropical", "Arid & semi-arid")  # 
-
-acclimation$lnRECO_change_remaining_pred <- NA_real_
-
-# Use the fitted model for other climate classes.
-acclimation$lnRECO_change_remaining_pred[!is_polar] <- predict(
-  fit_remaining,
-  newdata = acclimation[!is_polar, , drop = FALSE],
-  na.action = na.pass
-)
-
-# For climates with < 3 long-term sites, we assumed beta is 1, as in tropics (major ER emitter), ER closely tracks GPP. 
-beta_gpp_by_climate <- c(
-  Polar     = 1.0,
-  Subarctic = 1.0,
-  Tropical  = 1.0,
-  "Arid & semi-arid" = 1.0
-)
-
-climate <- as.character(acclimation$Climate_class_new)
-acclimation$lnRECO_change_remaining_pred[is_polar] <- beta_gpp_by_climate[climate[is_polar]] * acclimation$lnGPP_change[is_polar]
+# # only the slope of lnGPP_change, intercepts for Arid & semi-arid, and Continental are significant. 
+# # intercepts for other climates are nonsignificant due to inadequate data. We thus used 0 intercept for other climates
+# 
+# 
+# ## classify other climates without enough observations as the polar climate  
+# is_polar <- acclimation$Climate_class_new %in% c("Polar", "Subarctic", "Tropical", "Arid & semi-arid")  # 
+# 
+# acclimation$lnRECO_change_remaining_pred <- NA_real_
+# 
+# # Use the fitted model for other climate classes.
+# acclimation$lnRECO_change_remaining_pred[!is_polar] <- predict(
+#   fit_remaining,
+#   newdata = acclimation[!is_polar, , drop = FALSE],
+#   na.action = na.pass
+# )
+# 
+# # For climates with < 3 long-term sites, we assumed beta is 1, as in tropics (major ER emitter), ER closely tracks GPP. 
+# beta_gpp_by_climate <- c(
+#   Polar     = 1.0,
+#   Subarctic = 1.0,
+#   Tropical  = 1.0,
+#   "Arid & semi-arid" = 1.0
+# )
+# 
+# climate <- as.character(acclimation$Climate_class_new)
+# acclimation$lnRECO_change_remaining_pred[is_polar] <- beta_gpp_by_climate[climate[is_polar]] * acclimation$lnGPP_change[is_polar]
 
 acclimation$RECO_change_remaining_pred <- exp(acclimation$lnRECO_change_remaining_pred)
 
@@ -414,4 +414,4 @@ acclimation$RECO_change_longterm <- acclimation$RECO_change_remaining_pred * acc
 
 acclimation$RECO_change_longterm_a <- acclimation$RECO_change_longterm * acclimation$NEE_night_mod_fa / acclimation$NEE_night_mod_f
   
-write.csv(acclimation, file=file.path('data', 'acclimation_data_future_ssp245.csv'), row.names = FALSE)
+write.csv(acclimation, file=file.path('data', paste0(temp_var, '_acclimation_data_future_ssp245.csv')), row.names = FALSE)

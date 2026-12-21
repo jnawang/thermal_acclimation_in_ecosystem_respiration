@@ -17,7 +17,7 @@ max_night_gap_days <- 14L                     # Additional years only
 
 
 feature_gs <- read.csv(file.path(demo_dir, "growing_season_feature_Shuttle_1site.csv"))
-outcome <- read.csv(file.path(demo_dir, "outcome_temp_1site.csv"))
+outcome <- read.csv(file.path(demo_dir, "TS_outcome_temp_1site.csv"))
 acclimation <- read.csv(file.path(demo_dir, "TS_acclimation_data.csv"))
 acclimation <- filter(acclimation, site_ID == "US-Kon")
 stopifnot(identical(acclimation$site_ID, "US-Kon"),
@@ -347,7 +347,7 @@ acclimation <- acclimation %>% left_join(GPP_change[, c("Climate_class_new", "IG
   
   
 # adding a decadal correction
-outcome_siteperiod <- read.csv(file.path(demo_dir, "outcome_siteperiod_longterm.csv"))
+outcome_siteperiod <- read.csv(file.path(demo_dir, "TS_outcome_siteperiod_longterm.csv"))
 outcome_siteperiod <- outcome_siteperiod %>% filter(nyear_TAS >= 20 & nyear_GPP >= 15)
 
 # outcome_siteperiod$Climate_class_new[outcome_siteperiod$Climate_class_new == "Subarctic"] <- "Continental"
@@ -355,7 +355,7 @@ outcome_siteperiod <- outcome_siteperiod %>% filter(nyear_TAS >= 20 & nyear_GPP 
 outcome_siteperiod$lnRECO_change <- outcome_siteperiod$lnRECO_trend * outcome_siteperiod$nyear_TAS
 outcome_siteperiod$lnGPP_change <- outcome_siteperiod$lnGPP_trend * outcome_siteperiod$nyear_TAS
 outcome_siteperiod$lnER_warming <- outcome_siteperiod$lnER_warming_10yr * outcome_siteperiod$nyear_TAS / 10.0
-outcome_siteperiod$dT <- outcome_siteperiod$warming_rate * outcome_siteperiod$nyear_TAS
+outcome_siteperiod$dT <- outcome_siteperiod$warming_rate_TA * outcome_siteperiod$nyear_TAS * outcome_siteperiod$TS_TA
 outcome_siteperiod$TAS_tot_warming <- outcome_siteperiod$TAS_tot * outcome_siteperiod$dT
 
 outcome_siteperiod$lnRECO_change_remaining <- outcome_siteperiod$lnRECO_change - outcome_siteperiod$lnER_warming - outcome_siteperiod$TAS_tot_warming
@@ -396,4 +396,4 @@ acclimation$RECO_change_longterm <- acclimation$RECO_change_remaining_pred * acc
 acclimation$RECO_change_longterm_a <- acclimation$RECO_change_longterm * acclimation$NEE_night_mod_fa / acclimation$NEE_night_mod_f
   
 stopifnot(is.finite(acclimation$RECO_change_longterm_a))
-write.csv(acclimation, file=file.path(demo_dir, 'acclimation_data_future_ssp245_1site.csv'), row.names = FALSE)
+write.csv(acclimation, file=file.path(demo_dir, 'TS_acclimation_data_future_ssp245_1site.csv'), row.names = FALSE)

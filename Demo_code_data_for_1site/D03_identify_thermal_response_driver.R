@@ -404,5 +404,5 @@ plot(partial$x[256:306], partial$y[256:306])
 
 partial_output <- rbind(partial_output, data.frame(TRS_type = 'TAS_app', partial))
 
-write.csv(partial_output, file = file.path(demo_dir, "partial_plot.csv"), row.names = FALSE)
-write.csv(varImp_output, file = file.path(demo_dir, "varImp_plot.csv"), row.names = FALSE)
+write.csv(partial_output, file = file.path(demo_dir, "TS_partial_plot.csv"), row.names = FALSE)
+write.csv(varImp_output, file = file.path(demo_dir, "TS_varImp_plot.csv"), row.names = FALSE)

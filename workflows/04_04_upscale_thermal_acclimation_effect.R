@@ -13,9 +13,14 @@ rm(list=ls())
 dir_rawdata <- Sys.getenv("TAS_DIR_RAWDATA", '/Volumes/WZZ_disk/Thermal_Acclimation')
 ####################End Attention
 #
+# add an option of using TA or TS
+# (environment variable TAS_TEMP_VAR, default "TS")
+temp_var <- Sys.getenv("TAS_TEMP_VAR", "TS")
+stopifnot(temp_var %in% c("TS", "TA"))
+#
 
 options(na.action = na.omit)
-data.future <- read.csv(file.path('data', 'acclimation_data_future_ssp245.csv'))
+data.future <- read.csv(file.path('data', paste0(temp_var, '_acclimation_data_future_ssp245.csv')))
 
 summary(lm(data = data.future, TAS_tot ~ IGBP))
 summary(lm(data = data.future, TAS_tot ~ Climate_class))
@@ -42,6 +47,11 @@ data <- data.future %>%
                               IGBP %in% c("ENF") ~ 'ENF', IGBP %in% c("GRA") ~ 'GRA', IGBP %in% c("MF") ~ 'MF',
                               IGBP %in% c("SAV", "WSA") ~ 'SAV_WSA', IGBP %in% c("WET") ~ 'WET', IGBP %in% c("OSH") ~ 'OSH', 
                               IGBP %in% c("DNF") ~ 'DNF')) %>%
+  # Pool four humid rainforest EBF sites with tropical response estimates.
+  # The global climate map retains its geographic classification.
+  mutate(Climate_class_new = if_else(
+    site_ID %in% c("AU-Rob", "CN-Din", "JP-Ynf", "CL-SDF"), "Tropical", Climate_class_new
+  )) %>%
   mutate(IGBP_new = pool_tropical_vegetation(Climate_class_new, IGBP_new))
 
 summary(lm(data = data, TAS_tot ~ Climate_class_new))
@@ -56,8 +66,11 @@ data$NEE_night_mod_fa50 <- data$NEE_night_mod_fa
 data$sig <- data$TAS_totp < 0.05
 
 
+# we allow site-level overcompensation, but no overcompensation of a whole climate-vegetation group
 # ###do a correction to future respiration, assuming no overcompensation
-# threshold <- pmin(data$NEE_night_mod_p, data$NEE_night_mod_f)
+# threshold <- pmin(1, data$NEE_night_mod_f)
+# data$NEE_night_mod_fa   <- pmax(data$NEE_night_mod_fa, threshold)
+# data$NEE_night_mod_fa50 <- pmax(data$NEE_night_mod_fa50, threshold)
 # data$NEE_night_mod_fa[data$NEE_night_mod_fa < threshold]     <- threshold[data$NEE_night_mod_fa < threshold]
 # data$NEE_night_mod_fa50[data$NEE_night_mod_fa50 < threshold] <- threshold[data$NEE_night_mod_fa50 < threshold]
 
@@ -102,6 +115,9 @@ data_climate_igbp <- data_climate_igbp %>%
 data_climate_igbp <- data_climate_igbp %>% mutate(TAS_tot_se = TAS_tot_sd / sqrt(n), f_ratio_se = f_ratio_sd / sqrt(n), 
                                                   fa50_ratio_se = fa50_ratio_sd / sqrt(n))
 
+# Prevent overcompensation at climate–vegetation class level
+data_climate_igbp <- data_climate_igbp %>% mutate(fa50_ratio_mean = pmax(fa50_ratio_mean, 1),
+                                                  acclim_ratio_mean = fa50_ratio_mean - f_ratio_mean)
 #--------------------------------------------------------------------------------------
 # get global climate map
 climate <- terra::rast(file.path(dir_rawdata, "koppen_geiger_0p00833333.tif"))
@@ -190,14 +206,15 @@ groups <- groups %>%
 data_climate_igbp <- data_climate_igbp %>% left_join(groups[, c("Climate_class_new", "IGBP_new", "TER_Pg_C_yr", "TER_pct_within_climate")], 
                                                      by = c("Climate_class_new", "IGBP_new"))
 
-# data_climate_igbp <- data_climate_igbp %>% filter(!Climate_class_new %in% c("Tropical", "Polar"))
+# exclude polar areas, as we only have 3 sites there. 
+data_climate_igbp <- data_climate_igbp %>% filter(!Climate_class_new %in% c("Polar"))
 #
-sum((data_climate_igbp$f_ratio_mean - 1) * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
-sum(data_climate_igbp$f_ratio_se * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
+global_f_change <- sum((data_climate_igbp$f_ratio_mean - 1) * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
+global_f_se <- sum(data_climate_igbp$f_ratio_se * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
 # realistic substrate increase: 0.1145399 +/- 0.01905045
 
-sum((data_climate_igbp$fa50_ratio_mean - 1) * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
-sum(data_climate_igbp$fa50_ratio_se * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
+global_fa50_change <- sum((data_climate_igbp$fa50_ratio_mean - 1) * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
+global_fa50_se <- sum(data_climate_igbp$fa50_ratio_se * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
 # realistic substrate increase: 0.1017032 +/- 0.0270793
 
 w <- data_climate_igbp$TER_Pg_C_yr
@@ -226,7 +243,31 @@ acclim_ratio_se <- with(
 )
 R
 acclim_ratio_se
-# use 1: globally: -11.2% +/- 7.24% pp
+# use 1: globally: −9.71% ± 6.82 pp (SE)
 
-# use regressed value: globally: -11.02% +/- 6.31% pp
+# Add global estimates as the final row.
+data_climate_igbp_export <- bind_rows(
+  data_climate_igbp %>%
+    mutate(
+      f_change = f_ratio_mean - 1,
+      fa50_change = fa50_ratio_mean - 1
+    ),
+  
+  tibble(
+    Climate_class_new = "Global",
+    IGBP_new = "All",
+    n = sum(data_climate_igbp$n),
+    TER_Pg_C_yr = sum(data_climate_igbp$TER_Pg_C_yr),
+    
+    f_change_se = global_f_se,
+    f_change = global_f_change,
+    
+    fa50_change_se = global_fa50_se,
+    fa50_change = global_fa50_change,
+    
+    acclim_ratio = R,
+    acclim_ratio_se = acclim_ratio_se
+  )
+)
 
+write.csv(data_climate_igbp_export, file.path("data", paste0(temp_var, "_global_TAS_effect_on_ER_by_climate_igbp.csv")), row.names = FALSE)

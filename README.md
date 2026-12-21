@@ -52,58 +52,57 @@
 2.  Calculate Thermal Response Strength (TAS) for All Sites
 
 -   `02_01a_estimate_total_TAS_use_moving_window.R`:
-    -   Estimates *total* thermal response strength in ecosystem respiration using moving window methods.
-    -   Exports 2 csv files (outcome_siteyear_temp.csv and outcome_temp.csv) containing estimated *total* thermal response strength (TAS) for all sites.
+    -   Estimates *total* thermal response strength in ecosystem respiration using moving windows and an AR(1) regression.
+    -   Exports `<temp_var>_outcome_siteyear_temp.csv` and `<temp_var>_outcome_temp.csv`.
 -   `02_01b_estimate_direct_TAS_use_moving_window.R`:
-    -   Estimates *direct* thermal response strength in ecosystem respiration using moving window methods.
-    -   Exports 2 csv files (outcome_siteyear_temp_water_gpp.csv and outcome_temp_water_gpp.csv) containing estimated *direct* thermal response strength (TAS) for all sites.
-
--   `02_02_estimate_long-term_TAS_use_warming_trend.R`:
-    -   For sites with >15-year measurements and significant warming trends, estimates the long-term trend of reference ecosystem respiration during each window. 
-    -   Shows that overall trend of reference ecosystem respiration is strongly correlated to long-term GPP trends and *Total-TAS* we calculated, suggesting the influence of both substrate and total thermal response.  
-
--   `02_03_compare_different_TAS.R`:
-    -   Explores how *total* and *direct* thermal response strengths vary with climate class and vegetation class.
+    -   Estimates *direct* thermal response strength using moving windows, accounting for soil moisture and productivity.
+    -   Exports `<temp_var>_outcome_siteyear_temp_water_gpp.csv` and `<temp_var>_outcome_temp_water_gpp.csv`.
+-   `02_01_tas_parallel.sh` and `02_01_tas_parallel_combine.R`:
+    -   Run site-level TAS calculations in parallel on a Slurm cluster and combine the outputs into the same four tables for each temperature variable.
+-   `02_02_compare_different_TAS.R`:
+    -   Explores how *total* and *direct* thermal response strengths vary with climate and vegetation class using soil temperature.
     -   No export.
--   `02_04_simulation_test_identifiability_indirect_effects.R`:
-    -   a simulation experiment to demonstrate that direct and indirect thermal responses can be disentangled with known contributions
-    -   exports two csv files (simulation_identifiability_replications.csv and simulation_identifiability_summary.csv) containing parameter estimates of each replicate and summarized total, direct, indirect thermal response estimates of each scenario.
-    -   exports one figure on identified direct and indirect effects in the figures folder (tas_identifiability_simulation.png)
+-   `02_03_simulation_test_identifiability_indirect_effects.R`:
+    -   Conducts a simulation experiment to test whether direct and indirect thermal responses can be disentangled when their contributions are known.
+    -   Exports `simulation_identifiability_replications.csv`, `simulation_identifiability_summary.csv`, and `tas_identifiability_simulation.png`.
 
 3.  Identify Drivers of Total and Direct Thermal Response Strength
 
 -   `03_01_prepare_data_for_driver_analysis.R`:
-    -   Obtains environmental and biological conditions potentially affecting thermal response strength
-    -   The information includes climate, soil organic carbon, and remotely sensed GPP, LAI, and vegetation index.
-    -   Exports 1 csv file (acclimation_data.csv) containing climate, soil, and vegetation conditions at all sites.
+    -   Obtains environmental and biological conditions potentially affecting thermal response strength, including climate, soil organic carbon, remotely sensed GPP, LAI, and vegetation indices.
+    -   Exports `<temp_var>_acclimation_data.csv`.
 -   `03_02_identify_thermal_response_driver.R`:
     -   Identifies drivers of direct and total thermal response strength using random forests.
-    -   Exports 2 csv files. One records relative importance of predictors (varImp_plot.csv). The other contains data for making partial dependence plot (partial_plot.csv).
+    -   Exports `<temp_var>_varImp_plot.csv` and `<temp_var>_partial_plot.csv`.
 
 4.  Calculate Effects of Total Thermal Response on Future Ecosystem Respiration
 
 -   `04_01_get_future_night_soil_temperature_GPP_change.R`:
-    -   Estimates monthly nighttime air temperature change from the current (2000-2020) to the future (2041-2060) under medium emission scenario.
-    -   Exports 1 csv file containing projected future changes in monthly nighttime air temperature at all sites (Tmin_month_ssp245_wc.csv).
-    -   Extracts projected GPP change from the current (2000-2020) to the future (2041-2060) under medium emission scenario from earth system models.
-    -   Exports 1 csv file containing projected future changes in GPP for each climate and vegetation class (GPP_change_ssp245_climate_IGBP.csv).
-    
--   `04_02_thermal_response_effect_on_future_ecosystem_respiration.R`:
-    -   Estimates the effects of *total* thermal responses on future (2041-2060) ecosystem respiration at all sites.
-    -   Exports 1 csv file containing projected future nighttime ecosystem respiration, with and without considering thermal response strength (acclimation_data_future_ssp245.csv).
-
--   `04_03_upscale_thermal_acclimation_effect.R`:
-    -   Upscale the effects of *total* thermal responses on future (2041-2060) ecosystem respiration to the global scale considering future GPP increase.
-    -   Estimate the percent of future ER increases that can be compensated by *total* thermal responses.
+    -   Estimates changes in monthly minimum air temperature at all sites under SSP245 for 2041–2060 relative to the baseline climatology.
+    -   Calculates GPP change between 2001–2020 and 2041–2060 for seven climate classes and natural vegetation classes using eight CMIP6 Earth system models.
+    -   Exports `Tmin_month_ssp245_wc.csv` and `GPP_change_ssp245_climate_IGBP.csv`.
+-   `04_02_estimate_long-term_ER_change_under_past_warming.R`:
+    -   Identifies sites with at least 15 years of TAS data and significant annual air-temperature trends, and estimates long-term trends in reference ER, GPP, RECO, NEE, and GOSIF.
+    -   Combines annual FLUXNET Shuttle fluxes with previously compiled annual flux data, giving priority to Shuttle where available.
+    -   Estimates the ER change attributable to 3 factors: 1) concurrent GPP change; 2) *total* TAS; and 3) short-term warming-induced ER change at biweekly to monthly timescales obtained using fitted reference-year temperature–ER curves.
+    -   Exports `<temp_var>_outcome_siteperiod_longterm.csv`.
+-   `04_03_thermal_response_effect_on_future_ecosystem_respiration.R`:
+    -   Projects future ER at each study site under SSP245, using temperature–ER curves fitted separately for selected reference years and averaging paired predictions within each moving window.
+    -   Accounts for the projected GPP change and the long-term GPP change~ER change relationships estimated in `04_02`.
+    -   Exports `<temp_var>_acclimation_data_future_ssp245.csv` with future ER under different thermal-response scenarios.
+-   `04_04_upscale_thermal_acclimation_effect.R`:
+    -   Upscales future ER changes across represented natural climate–vegetation classes using area-integrated ER (GPP + NEE) for 2012–2021 as weights.
+    -   Pools tropical evergreen broadleaf forests, savannas, and woody savannas and estimates the fraction of future ER change compensated by total thermal responses.
+    -   Exports `<temp_var>_global_TAS_effect_on_ER_by_climate_igbp.csv`, including a global summary row and uncertainty estimates.
 
 
 ## How to reproduce the workflow:
 
 1.  Download all following raw data required for this project (All data have been uploaded on Zenodo with DOI: 10.5281/zenodo.18095996; please use data from the most recent release to match script updates).
 
--   raw eddy covariance data from FLUXNET2015, FLUXNET2020, FLUXNET07202025, and ICOS (Ecosystem final quality (L2) product in ETC-Archive format - release 2025-1)
+-   raw eddy covariance data from FLUXNET Shuttle, EuroFlux, AmeriFlux BASE, and separately compiled flux data, including annual Shuttle files for the long-term analysis
 
--   ERA5-Land daily soil water content data in 1990-2024 for all sites
+-   ERA5-Land daily soil water content data in 1990–2025 for all sites, plus annual ERA5 air temperature for non-Shuttle sites
 
 -   global soil carbon stock map from FAO soils portal
 
@@ -111,9 +110,17 @@
 
 -   BADM Data Product of all AmeriFlux sites
 
--   future global climate data from worldclimate
+-   future global climate data from WorldClim (monthly minimum temperature)
 
 -   global aridity index map
+
+-   monthly CMIP6 GPP (Lmon, historical and SSP245) from the eight models specified in `04_01`, in `cmip6_gpp_netcdf/historical` and `cmip6_gpp_netcdf/ssp245`
+
+-   global Köppen–Geiger climate map (`koppen_geiger_0p00833333.tif`) and IGBP land-cover map (`968_Land_Cover_Class_0.25degree.nc`)
+
+-   previously compiled annual flux data (`a_YY_carbon_flux_all.csv`), used to fill gaps in annual Shuttle data
+
+-   additional inputs in `data/` for the long-term analysis and upscaling (`GOSIF_annual_3x3_49sites.csv`, `era5_annual_TA_non_shuttle_2000_2025.csv`, `GPP_annual_2012_2021.tif`, and `NEE_annual_2012_2021.tif`)
 
 
 2.  Use the **site_info.csv** file in *data* folder to run every script.
@@ -125,13 +132,23 @@
 
 4.  The instruction of installing the package **amerifluxr**, as it was taken off CRAN: *devtools::install_github("chuhousen/amerifluxr")*
 
-5.  Scripts in the *workflows* folder should be executed in numerical order. The scrips that share the same number but have different letters (e.g., 01_02a and 01_02b) can be run in parallel. Users can skip 01_01, 02_03 and 02_04 if they are not interested in exploring these additional analyses. 
+5.  Scripts in the *workflows* folder should be executed in numerical order. The scripts that share the same number but have different letters (e.g., 01_02a and 01_02b) can be run in parallel. Users can skip 01_01, 02_02 and 02_03 if they are not interested in exploring these additional analyses. 
 
 6.  In the beginning of each script, it states the approximate time for running that script. The time is tested on a Macbook pro, so it may vary on different computers.
 
-7.  In the following scripts: 02_01a, 02_01b, 03_01, and 03_02 users have the option to calculate *total* and *direct* thermal responses using either air temperature (temp_var = "TA") or soil temperature (temp_var = "TS"). The default one is soil temperature. 
+7.  Run the scripts from the repository root and set `TAS_DIR_RAWDATA` to the raw-data directory where supported. Use the same temperature variable throughout steps 02–04. The output filename prefix `<temp_var>` is `TS` for soil temperature or `TA` for air temperature.
 
-8.  Scripts 02_01a and 02_01b need a few days to run on PC. New calculations were implemented on cluster. 
+    -   Set `TAS_TEMP_VAR` to `TS` or `TA` when running 02_01a, 02_01b, 03_01, 03_02, 04_02, 04_03, and 04_04. The default is `TS`.
+
+8.  Scripts 02_01a and 02_01b can take several days on a personal computer. They may also be run as site-level Slurm array jobs. For example, from the repository root:
+
+    ```sh
+    TAS_DIR_RAWDATA=/path/to/rawdata bash workflows/02_01_tas_parallel.sh submit
+    bash workflows/02_01_tas_parallel.sh combine
+    ```
+
+    Run the combine command after all tasks have finished.
+
 
 ## Demonstration data and scripts for one site: US-Kon
 

@@ -51,6 +51,10 @@ site_shuttle$site_id[!site_shuttle$site_id %in% site_wesort]
 #
 # For site JP-Spp, we removed the years 1999:2005, because of Typhoon Songda in 09/2004, and observed infrastructure damage in 2005. Yamanoi, K., Mizoguchi, Y., & Utsugi, H. (2015). Effects of a windthrow disturbance on the carbon balance of a broadleaf deciduous forest in Hokkaido, Japan. Biogeosciences, 12, 6837–6851.
 # DOI: 10.5194/bg-12-6837-2015
+
+# For site JP-Tef, we removed the years 2001:2012, because of Clear-cutting and replanting with hybrid larch in 2003. Aguilos, M., et al. (2014). Dynamics of ecosystem carbon balance recovering from a clear-cutting in a cool-temperate forest. Agricultural and Forest Meteorology, 197, 26–39. 
+# https://doi.org/10.1016/j.agrformet.2014.06.002
+
 #-----------------------------------------
 # US-esm  weird higly fluctuating data
 # US-elm  weird higly fluctuating data

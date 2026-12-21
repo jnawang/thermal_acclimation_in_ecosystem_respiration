@@ -18,7 +18,9 @@ dir_rawdata <- Sys.getenv("TAS_DIR_RAWDATA", '/Volumes/WZZ_disk/Thermal_Acclimat
 ####################End Attention
 
 # add an option of using TA or TS
-temp_var = "TS"
+# (environment variable TAS_TEMP_VAR, default "TS")
+temp_var <- Sys.getenv("TAS_TEMP_VAR", "TS")
+stopifnot(temp_var %in% c("TS", "TA"))
 
 site_info <- read.csv(file.path('data', 'site_info.csv'))
 

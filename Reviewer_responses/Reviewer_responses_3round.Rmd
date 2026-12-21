@@ -1,0 +1,626 @@
+---
+title: "testing"
+output: html_document
+---
+
+```{r testing }
+
+source_dir <- "/Users/junnawang/Downloads/2026-11-25-results"
+target_dir <- "/Users/junnawang/thermal_acclimation_revision/data"
+
+sites <- unique(c(
+  "US-Tw1", "US-MBP", "US-ICh", "US-ICt", "DE-SfS", "AU-Ctr",
+  "CL-SDP", "CZ-BK1", "IT-Cpz", "RU-SkP", "SN-Dhr", "US-TKs"
+))
+
+files <- c(
+  "TA_outcome_temp.csv",
+  "TA_outcome_temp_water_gpp.csv",
+  "TS_outcome_temp.csv",
+  "TS_outcome_temp_water_gpp.csv"
+)
+
+for (f in files) {
+  source_data <- read.csv(file.path(source_dir, f))
+  target_data <- read.csv(file.path(target_dir, f))
+
+  for (site in sites) {
+    i <- which(source_data$site_ID == site)
+    j <- which(target_data$site_ID == site)
+
+    if (!length(i)) message(site, " not found in source: ", f)
+    if (!length(j)) message(site, " not found in target: ", f)
+
+    if (length(i) == 1 && length(j) == 1) {
+      target_data[j, ] <- source_data[i, names(target_data), drop = FALSE]
+    }
+  }
+
+  write.csv(target_data, file.path(target_dir, f), row.names = FALSE)
+}
+
+```
+
+
+```{r testing different methods to calculate TAS}
+library(librarian)
+shelf(dplyr, lubridate, gslnls, caret, performance, ggpubr, ggplot2, zoo, bayesplot, brms, nlme)
+rm(list=ls())
+
+
+shared_template <- NULL
+window_template <- NULL
+
+
+site_info <- read.csv(file.path('data', 'site_info.csv'))
+
+outcome_siteyear <- read.csv(file.path("data", "TS_outcome_siteyear_temp.csv"))
+
+outcome <- data.frame()
+
+for (id in 1:nrow(site_info)) {
+  #
+  print(id)
+  name_site <- site_info$site_ID[id]
+  print(name_site)
+  #
+  outcome[id, c("site_ID")] <- name_site
+  #
+  df_site_year_window <- outcome_siteyear %>% filter(site_ID == name_site)
+  # method 1: traditional and sensitive to outliers
+  # take account of potential autocorrelation across years
+  mod_ar1 <- gls(lnRatio ~ TS + window,
+                 data = df_site_year_window,
+                 correlation = corAR1(form = ~ growing_year | window), 
+                 na.action = na.omit)
+  outcome[id, c("TAS", "TASp")] <- summary(mod_ar1)$tTable["TS", c("Value", "p-value")]
+  
+
+  # method 2: Bayesian method
+  dat <- df_site_year_window %>%
+  filter(
+    is.finite(lnRatio),
+    is.finite(TS),
+    is.finite(growing_year),
+    !is.na(window)
+  ) %>%
+  mutate(window = factor(window)) %>%
+  arrange(window, growing_year) %>%
+  group_by(window) %>%
+  mutate(run = cumsum(c(TRUE, diff(growing_year) != 1))) %>%
+  ungroup() %>%
+  mutate(ar_group = interaction(window, run, drop = TRUE))
+
+  #
+  if (is.null(shared_template)) {
+    shared_template <- brms::brm(
+      brms::bf(
+        lnRatio ~ TS + window +
+          ar(time = growing_year, gr = window, p = 1, cov = FALSE)
+      ),
+      data = dat,
+      family = brms::student(),
+      prior = brms::set_prior("normal(0, 0.5)", class = "ar", lb = -1, ub = 1)
+    )
+    mod_robust_ar1 <- shared_template
+  } else {
+    mod_robust_ar1 <- update(shared_template, newdata = dat, recompile = FALSE)
+  }
+  
+  ts_summary <- brms::fixef(mod_robust_ar1, robust = TRUE)
+  # Posterior median and 95% credible interval for the TS slope
+  outcome[id, c("TAS_robust", "TAS_robust_lower95", "TAS_robust_upper95")] <- ts_summary["TS", c("Estimate", "Q2.5", "Q97.5")]
+  
+  
+  # what reviewer suggested. 
+  # Keep complete observations and identify windows where a slope is estimable.
+  dat <- df_site_year_window %>%
+    filter(
+      !is.na(window),
+      is.finite(growing_year),
+      is.finite(TS),
+      is.finite(lnRatio)
+    ) %>%
+    mutate(window = as.character(window))
+  
+  #
+  window_info <- dat %>%
+    group_by(window) %>%
+    summarise(
+      n_years = n_distinct(growing_year),
+      n_distinct_TS = n_distinct(TS),
+      TS_range = max(TS, na.rm = T) - min(TS, na.rm = T),
+      .groups = "drop"
+    ) %>%
+    filter(n_distinct_TS >= 2L)
+  
+  if (nrow(window_info) == 0L) {
+    stop("No window has enough soil-temperature variation to estimate a slope.")
+  }
+  
+  # Retain the original window names in window_info.
+  window_info$model_window <- paste0("w", seq_len(nrow(window_info)))
+  
+  dat <- dat %>%
+    filter(window %in% window_info$window) %>%
+    mutate(window = factor(
+      window,
+      levels = window_info$window,
+      labels = window_info$model_window
+    )) %>%
+    arrange(window, growing_year)
+  
+  stopifnot(!anyDuplicated(dat[c("window", "growing_year")]))
+  
+  dat <- dat %>%
+    group_by(window) %>%
+    mutate(
+      TS_within = TS - mean(TS),                      # in order to have the correct priors
+      run_start = c(TRUE, diff(growing_year) != 1L)
+    ) %>%
+    ungroup() %>%
+    mutate(ar_group = factor(sprintf("g%07d", cumsum(run_start)))) %>%
+    arrange(ar_group, growing_year)
+  
+  window_formula <- brms::bf(
+    lnRatio ~ 0 + window + window:TS_within +
+      ar(time = growing_year, gr = ar_group, p = 1, cov = FALSE)
+  )
+  
+  window_priors <- c(
+    brms::set_prior("student_t(3, 0, 1)", class = "b"),
+    brms::set_prior("normal(0, 0.5)", class = "ar", lb = -1, ub = 1)
+  )
+  
+  # Catch any reordering between the response and the design matrix.
+  stan_data <- brms::make_standata(
+    window_formula, data = dat, family = brms::student(),
+    prior = window_priors
+  )
+  design <- model.matrix(~ 0 + window + window:TS_within, data = dat)
+  
+  stopifnot(
+    isTRUE(all.equal(as.numeric(stan_data$Y), dat$lnRatio)),
+    isTRUE(all.equal(
+      unname(stan_data$X), unname(design), check.attributes = FALSE
+    ))
+  )
+  
+  if (is.null(window_template)) {
+    window_template <- brms::brm(
+      window_formula,
+      data = dat,
+      family = brms::student(),
+      prior = window_priors
+    )
+    mod_window_slopes <- window_template
+  } else {
+    mod_window_slopes <- update(window_template, newdata = dat, recompile = FALSE)
+  }
+  
+  # Extract one slope per window, in the order of window_info.
+  slope_names <- paste0("window", window_info$model_window, ":TS_within")
+  slope_draws <- brms::fixef(mod_window_slopes, summary = FALSE)[
+    , slope_names, drop = FALSE]
+  
+  slope_sd <- apply(slope_draws, 2, sd)
+  stopifnot(all(is.finite(slope_sd) & slope_sd > 0))
+  
+  weights <- 1 / slope_sd^2
+  weights <- weights / sum(weights)
+ 
+  window_slopes <- window_info %>%
+    mutate(
+      TS_slope = unname(apply(slope_draws, 2, median)),
+      slope_sd = unname(slope_sd),
+      weight = unname(weights)
+    ) %>%
+    arrange(desc(weight))
+  
+  # Average the window slopes within each joint posterior draw.
+  TAS_draws <- drop(slope_draws %*% weights)
+
+  outcome[id, c("TAS_robust_mean_window", "TAS_robust_mean_window_lower95", "TAS_robust_mean_window_upper95")] <-
+  quantile(TAS_draws, probs = c(0.50, 0.025, 0.975), names = FALSE)
+}
+
+
+write.csv(outcome, file.path("data", "outcome_robustness_test_reviewer.csv"), row.names = F)
+
+```
+
+
+```{r correlation between TAS_tot and TAS_warming}
+library(librarian)
+shelf(dplyr, lubridate, caret, performance, ggpubr, ggplot2)
+rm(list=ls())
+
+
+outcome_siteperiod <- read.csv(file.path("data", "outcome_siteperiod_longterm.csv"))
+outcome_siteperiod <- outcome_siteperiod  # %>% filter(nyear_TAS >= 18)
+
+if (! "lnGPP_trend_1C" %in% names(outcome_siteperiod) ) {
+  outcome_siteperiod <- outcome_siteperiod %>% mutate(lnGPP_trend_1C = lnGPP_trend / warming_rate)
+}
+
+p_labels <- tibble::tibble(
+  Climate_class_new = c("Continental", "Subtropical"),
+  label = c("p < 0.001", "p = 0.051")  # Replace with your actual p-values
+)
+
+outcome_siteperiod %>%
+  filter(!is.na(TAS_yearly), !is.na(Climate_class_new)) %>% 
+  filter(Climate_class_new %in% c("Continental", "Subtropical")) %>% 
+  ggplot(aes(x = TAS_tot, y = TAS_warming, color = Climate_class_new)) +
+  geom_point() +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  geom_text(
+  data = p_labels,
+  aes(x = Inf, y = Inf, label = label),
+  inherit.aes = FALSE,
+  hjust = 1.1,
+  vjust = 1.5,
+  size = 4) +
+  facet_wrap(~ Climate_class_new, ncol = 3) +
+  labs(x = "Total-TAS per degree of interannaul temperature variation (results in manuscript)", y = "Total-TAS per degree of warming") +
+  guides(color = "none") +
+  theme_classic() +
+  theme(
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.6),
+    axis.line = element_blank()
+  ) 
+
+
+# strong consistence between TAS_warming and TAS_tot within climates with more long-term sites: Continental and subtropical
+summary(lm(TAS_warming ~ TAS_tot + lnGPP_trend_1C + 0, data = outcome_siteperiod %>% filter(Climate_class_new == "Continental")))
+# TAS_tot          5.7592     1.1157   5.162 0.000236 ***
+# lnGPP_trend_1C   0.3599     0.1135   3.172 0.008041 ** 
+
+summary(lm(TAS_warming ~ TAS_tot + lnGPP_trend_1C + 0, data = outcome_siteperiod %>% filter(Climate_class_new == "Subtropical")))
+# TAS_tot          5.7008     2.7051   2.107  0.05121 . 
+# lnGPP_trend_1C   0.7496     0.2217   3.381  0.00381 **
+
+summary(lm(TAS_warming ~ TAS_tot + lnGPP_trend_1C + 0 + Climate_class_new, data = outcome_siteperiod))
+# TAS_tot                            3.32394    0.97065   3.424  0.00141 ** 
+# lnGPP_trend_1C                     0.71838    0.10691   6.719 4.11e-08 ***
+
+summary(lm(TAS_warming ~ TAS_tot + lnGPP_trend_1C + 0, data = outcome_siteperiod))
+# TAS_tot          0.9936     0.7255   1.370    0.177        # this coefficient is so informative.   
+# lnGPP_trend_1C   0.6886     0.1132   6.085    2e-07 ***
+
+plot(outcome_siteperiod$TAS_warming, outcome_siteperiod$TAS_tot)
+
+```
+
+
+```{r robustness of this method}
+# I think the result is good. 
+
+library(dplyr)
+library(nlme)
+library(ggplot2)
+
+nyear_period <- 8L    # Length of moving period
+min_site_years <- 20L  # Minimum measurement years per site
+
+temp_var = "TS"
+
+outcome_siteyear <- read.csv(
+  file.path("data", paste0(temp_var, "_outcome_siteyear_temp.csv"))
+)
+
+dat <- outcome_siteyear %>%
+  filter(is.finite(lnRatio), is.finite(TS), is.finite(growing_year))
+
+selected_sites <- dat %>%
+  group_by(site_ID) %>%
+  summarise(nyear = n_distinct(growing_year), .groups = "drop") %>%
+  filter(nyear >= max(min_site_years, nyear_period)) %>%
+  pull(site_ID)
+
+outcome_moving_period <- bind_rows(lapply(selected_sites, function(site) {
+
+  df_site <- dat %>% filter(site_ID == site)
+
+  period_starts <- seq(
+    min(df_site$growing_year),
+    max(df_site$growing_year) - nyear_period + 1
+  )
+
+  bind_rows(lapply(period_starts, function(start_year) {
+
+    end_year <- start_year + nyear_period - 1
+
+    df_site_year_window <- df_site %>%
+      filter(between(growing_year, start_year, end_year)) %>%
+      mutate(window = factor(window)) %>%
+      arrange(window, growing_year)
+
+    nyear <- n_distinct(df_site_year_window$growing_year)
+
+    if (nyear < nyear_period) return(NULL)
+
+    result <- tibble(
+      site_ID = site,
+      period_start = start_year,
+      period_end = end_year,
+      period_mid = (start_year + end_year) / 2,
+      nyear = nyear,
+      TAS = NA_real_,
+      TASp = NA_real_
+    )
+
+    tryCatch({
+
+      mod_ar1 <- gls(
+        lnRatio ~ TS + window,
+        data = df_site_year_window,
+        correlation = corAR1(form = ~ growing_year | window),
+        na.action = na.omit
+      )
+
+      result$TAS <- summary(mod_ar1)$tTable["TS", "Value"]
+      result$TASp <- summary(mod_ar1)$tTable["TS", "p-value"]
+
+      result
+
+    }, error = function(e) {
+      result
+    })
+
+  }))
+}))
+
+
+
+outcome_full <- read.csv(
+  file.path("data", paste0(temp_var, "_outcome_temp.csv"))
+) %>%
+  select(site_ID, TAS_full = TAS)
+
+comparison <- outcome_moving_period %>%
+  inner_join(outcome_full, by = "site_ID") %>%
+  filter(is.finite(TAS), is.finite(TAS_full))
+
+TAS_robustness <- comparison %>%
+  group_by(site_ID, TAS_full) %>%
+  summarise(
+    nperiod = n(),
+    TAS_mean = mean(TAS),
+    TAS_median = median(TAS),
+    TAS_sd = sd(TAS),
+    TAS_min = min(TAS),
+    TAS_max = max(TAS),
+    sign_agreement = mean(sign(TAS) == sign(TAS_full)),
+    mean_abs_diff = mean(abs(TAS - TAS_full)),
+    .groups = "drop"
+  )
+
+ggplot(TAS_robustness, aes(x = TAS_full, y = TAS_median)) +
+  geom_linerange(aes(ymin = TAS_min, ymax = TAS_max),
+                 alpha = 0.5) +
+  geom_point(size = 2) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2) +
+  labs(
+    x = "TAS estimated from the entire measurement period",
+    y = "TAS estimated from 10-year moving periods"
+  ) +
+  coord_equal() +
+  theme_classic()
+
+
+TAS_robustness %>%
+  summarise(
+    correlation = cor(TAS_full, TAS_median),
+    mean_bias = mean(TAS_median - TAS_full),
+    mean_within_site_SD = mean(TAS_sd, na.rm = TRUE),
+    mean_sign_agreement = mean(sign_agreement),
+    mean_absolute_difference = mean(mean_abs_diff)
+  )
+
+# sd(TAS_robustness$TAS_full)  # 0.03479576
+
+# correlation: 0.9275806
+# mean_sign_agreement: 0.809173
+# mean_absolute_difference: 0.01672303
+
+```
+
+
+```{r check robustness of the correlation between TAS_tot and TAS_decades in warming sites}
+# Compare four detrending approaches for total TAS at the long-term study sites.
+# Run from the robustness_check directory. Original input CSV files are preserved.
+library(nlme)
+library(ggplot2)
+
+project_dir <- "/Users/junnawang/YaleLab/thermal_acclimation"
+data_dir <- file.path(project_dir, "data")
+output_dir <- "."
+alpha_trend <- 0.05
+
+siteyear <- read.csv(file.path(data_dir, "TS_outcome_siteyear_temp.csv"))
+longterm <- read.csv(file.path(data_dir, "TS_outcome_siteperiod_longterm.csv"))
+original <- read.csv(file.path(data_dir, "TS_outcome_temp.csv"))
+stopifnot(!anyDuplicated(longterm$site_ID), !anyDuplicated(original$site_ID))
+
+# Keep the complete TS/lnRatio pairs used by the original 02_01a GLS model.
+siteyear <- subset(siteyear, site_ID %in% longterm$site_ID & is.finite(TS) & is.finite(lnRatio))
+stopifnot(!anyDuplicated(siteyear[c("site_ID", "window", "growing_year")]),
+          all(is.finite(siteyear$ERref) & siteyear$ERref > 0))
+
+# Linear detrending removes the fitted year slope but preserves the window mean.
+# With two points the slope can be removed, but its significance cannot be tested.
+detrend <- function(x, year, significant_only = FALSE) {
+  fit <- lm(x ~ year)
+  slope <- unname(coef(fit)["year"])
+  p <- if (length(x) >= 3L) suppressWarnings(summary(fit)$coefficients["year", "Pr(>|t|)"]) else NA_real_
+  apply_trend <- is.finite(slope) && (!significant_only || (is.finite(p) && p < alpha_trend))
+  values <- if (apply_trend) x - slope * (year - mean(year)) else x
+  list(values = values, detrended = apply_trend, slope = slope, p = p)
+}
+
+# Use the same site-specific control year as 02_01a for the ERref-based ratios.
+# If that year is unavailable or its detrended ERref is nonpositive, use the
+# median of the remaining positive detrended ERref values within the window.
+# Nonpositive detrended ERref values cannot be logged and are recorded as NA.
+detrend_window <- function(d, control_year, use_ERref, significant_only) {
+  temperature <- detrend(d$TS, d$growing_year, significant_only)
+  response <- detrend(if (use_ERref) d$ERref else d$lnRatio,
+                      d$growing_year, significant_only)
+  d$TS <- temperature$values
+  d$lnRatio <- response$values
+  n_nonpositive <- 0L
+  if (use_ERref) {
+    er <- response$values
+    positive <- is.finite(er) & er > 0
+    n_nonpositive <- sum(!positive)
+    er_control <- er[d$growing_year == control_year & positive]
+    if (!length(er_control)) er_control <- median(er[positive], na.rm = TRUE)
+    d$lnRatio <- NA_real_
+    if (is.finite(er_control) && er_control > 0) {
+      d$lnRatio[positive] <- log(er[positive] / er_control)
+    }
+  }
+  list(data = d, TS_detrended = as.integer(temperature$detrended),
+       response_detrended = as.integer(response$detrended), n_nonpositive = n_nonpositive)
+}
+
+# Match the original model in 02_01a: an intercept for each window, one shared
+# soil-temperature slope, and first-order temporal autocorrelation within windows.
+fit_TAS <- function(d) {
+  d <- d[is.finite(d$TS) & is.finite(d$lnRatio), ]
+  fit <- tryCatch(
+    gls(lnRatio ~ TS + window, data = d,
+        correlation = corAR1(form = ~ growing_year | window), na.action = na.omit),
+    error = function(e) e
+  )
+  if (inherits(fit, "error")) {
+    return(list(TAS = NA_real_, p = NA_real_, n_obs = nrow(d), error = conditionMessage(fit)))
+  }
+  tab <- summary(fit)$tTable
+  list(TAS = unname(tab["TS", "Value"]), p = unname(tab["TS", "p-value"]),
+       n_obs = nrow(d), error = NA_character_)
+}
+
+methods <- data.frame(
+  method = c("lnRatio_all", "lnRatio_significant", "ERref_all", "ERref_significant"),
+  use_ERref = c(FALSE, FALSE, TRUE, TRUE),
+  significant_only = c(FALSE, TRUE, FALSE, TRUE)
+)
+
+result <- longterm[, c("site_ID", "Climate_class", "IGBP", "nyear_TAS", "TAS_tot")]
+names(result)[names(result) == "TAS_tot"] <- "TAS_tot_original"
+result$TAS_tot_original_p <- original$TASp[match(result$site_ID, original$site_ID)]
+result$TAS_tot_original_refit <- NA_real_
+result$n_obs_original <- NA_integer_
+for (method in methods$method) {
+  result[[paste0("TAS_tot_", method)]] <- NA_real_
+  result[[paste0("TASp_", method)]] <- NA_real_
+  result[[paste0("n_obs_", method)]] <- NA_integer_
+  result[[paste0("n_TS_windows_detrended_", method)]] <- NA_integer_
+  result[[paste0("n_response_windows_detrended_", method)]] <- NA_integer_
+  result[[paste0("n_nonpositive_ERref_", method)]] <- NA_integer_
+  result[[paste0("fit_error_", method)]] <- NA_character_
+}
+
+for (i in seq_len(nrow(result))) {
+  site <- result$site_ID[i]
+  d <- siteyear[siteyear$site_ID == site, ]
+  control_year <- original$control_year[match(site, original$site_ID)]
+  base <- fit_TAS(d)
+  result$TAS_tot_original_refit[i] <- base$TAS
+  result$n_obs_original[i] <- base$n_obs
+  if (!is.na(base$error)) warning(site, ": original fit failed: ", base$error)
+  windows <- split(d, d$window)
+  for (j in seq_len(nrow(methods))) {
+    m <- methods[j, ]
+    adjusted <- lapply(windows, detrend_window, control_year = control_year,
+                       use_ERref = m$use_ERref, significant_only = m$significant_only)
+    fit <- fit_TAS(do.call(rbind, lapply(adjusted, `[[`, "data")))
+    suffix <- m$method
+    result[i, paste0("TAS_tot_", suffix)] <- fit$TAS
+    result[i, paste0("TASp_", suffix)] <- fit$p
+    result[i, paste0("n_obs_", suffix)] <- fit$n_obs
+    result[i, paste0("n_TS_windows_detrended_", suffix)] <- sum(vapply(adjusted, `[[`, integer(1), "TS_detrended"))
+    result[i, paste0("n_response_windows_detrended_", suffix)] <- sum(vapply(adjusted, `[[`, integer(1), "response_detrended"))
+    result[i, paste0("n_nonpositive_ERref_", suffix)] <- sum(vapply(adjusted, `[[`, integer(1), "n_nonpositive"))
+    result[i, paste0("fit_error_", suffix)] <- fit$error
+  }
+}
+
+# The undetrended refit should reproduce the input total TAS values.
+stopifnot(all(is.finite(result$TAS_tot_original_refit)),
+          max(abs(result$TAS_tot_original_refit - result$TAS_tot_original)) < 1e-7)
+write.csv(result, file.path(output_dir, "TS_TAS_tot_detrending_comparison.csv"), row.names = FALSE)
+
+# Compare the four alternative slopes with the original using a 1:1 reference.
+method_labels <- c(lnRatio_all = "1. TS and lnRatio: all trends",
+                   lnRatio_significant = "2. TS and lnRatio: significant trends",
+                   ERref_all = "3. TS and ERref: all trends",
+                   ERref_significant = "4. TS and ERref: significant trends")
+comparison <- do.call(rbind, lapply(methods$method, function(m) {
+  data.frame(site_ID = result$site_ID, original = result$TAS_tot_original,
+             detrended = result[[paste0("TAS_tot_", m)]], method = method_labels[[m]])
+}))
+comparison <- comparison[is.finite(comparison$detrended) & is.finite(comparison$original), ]
+comparison$method <- factor(comparison$method, levels = unname(method_labels))
+stats <- do.call(rbind, lapply(split(comparison, comparison$method), function(d) {
+  fit <- summary(lm(detrended ~ original, data = d))
+  data.frame(method = d$method[1L], n = nrow(d), original_mean = mean(d$original),
+             detrended_mean = mean(d$detrended), mean_difference = mean(d$detrended - d$original),
+             RMSE = sqrt(mean((d$detrended - d$original)^2)), R2 = fit$r.squared,
+             slope = fit$coefficients["original", "Estimate"],
+             sign_changes = sum(sign(d$detrended) != sign(d$original)))
+}))
+print(stats, row.names = FALSE, digits = 4)
+print(result[, c("site_ID", "TAS_tot_original", paste0("TAS_tot_", methods$method))], row.names = FALSE, digits = 5)
+cat("Nonpositive detrended ERref (excluded):\n")
+print(colSums(result[paste0("n_nonpositive_ERref_", methods$method)]))
+cat("Model failures:\n")
+print(colSums(!is.na(result[paste0("fit_error_", methods$method)])))
+
+stats$label <- sprintf("n = %d\nR² = %.3f\nSlope = %.3f", stats$n, stats$R2, stats$slope)
+limits <- range(c(comparison$original, comparison$detrended), finite = TRUE)
+plot <- ggplot(comparison, aes(original, detrended)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "grey40", linewidth = 0.6) +
+  geom_hline(yintercept = 0, color = "grey85", linewidth = 0.4) +
+  geom_vline(xintercept = 0, color = "grey85", linewidth = 0.4) +
+  geom_point(color = "#287E96", alpha = 0.8, size = 2.2) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "#B65F33", linewidth = 0.8) +
+  geom_text(data = stats, aes(x = -Inf, y = Inf, label = label), inherit.aes = FALSE,
+            hjust = -0.12, vjust = 1.15, size = 3.6) +
+  facet_wrap(~ method, ncol = 2) +
+  coord_equal(xlim = limits, ylim = limits) +
+  labs(title = "Effect of detrending on total TAS", subtitle = "49 long-term study sites; original AR(1) GLS model",
+       x = expression("Original total TAS ("*degree*C^-1*")"),
+       y = expression("Total TAS after detrending ("*degree*C^-1*")"),
+       caption = "Dashed line: 1:1. Orange line: linear regression. Significant detrending uses variable-specific p < 0.05.") +
+  theme_bw(base_size = 12) + theme(panel.grid.minor = element_blank(), strip.background = element_rect(fill = "#F2F3F3"),
+                                  strip.text = element_text(face = "bold"), plot.title = element_text(face = "bold"),
+                                  plot.caption = element_text(hjust = 0))
+ggsave(file.path(output_dir, "TS_TAS_tot_detrending_comparison.png"), plot, width = 9, height = 8.2,
+       dpi = 250, bg = "white")
+
+# Test whether the relationship between long-term TAS and the detrended
+# total TAS estimates is robust after accounting for climate and GPP trend.
+# Keep the original model as a reference and use the four new estimates in turn.
+model_data <- merge(longterm, result[, c("site_ID", paste0("TAS_tot_", methods$method))],
+                    by = "site_ID", all.x = TRUE)
+tas_columns <- c("TAS_tot", paste0("TAS_tot_", methods$method))
+model_results <- setNames(lapply(tas_columns, function(column) {
+  d <- model_data
+  d$TAS_tot <- d[[column]]
+  lm(TAS_yearly ~ TAS_tot + Climate_class_new + lnGPP_trend + 0, data = d)
+}), tas_columns)
+
+# Display the full summary of each regression in the R console.
+for (name in names(model_results)) {
+  cat("\nTotal-TAS method:", name, "\n")
+  print(summary(model_results[[name]]))
+}
+
+
+```
+
+
+
