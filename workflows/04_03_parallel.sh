@@ -25,9 +25,13 @@
 #   TAS_ALLOW_FAILED    1: combine even if some tasks have no result (by default combine stops and lists them)
 set -euo pipefail
 
-repo_root="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-cd "$repo_root"
 script="workflows/04_03_thermal_response_effect_on_future_ecosystem_respiration.R"
+# The checkout this file is in; under `sbatch <this file>` Slurm runs a copy from its spool directory, so fall back
+# to the directory the job was submitted from. (Not SLURM_SUBMIT_DIR first: `bash <checkout>/workflows/...` inside
+# a job submitted from another checkout must use this one.)
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[[ -f "$repo_root/$script" ]] || repo_root="${SLURM_SUBMIT_DIR:-$PWD}"
+cd "$repo_root"
 out_dir="${TAS_OUT_DIR:-_04_03_parallel}"
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd)"
