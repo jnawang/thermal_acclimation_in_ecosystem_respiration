@@ -147,6 +147,12 @@ window_year_results <- list()
 window_results <- list()
 #
 files  <- list.files(path = file.path(dir_rawdata, "RespirationData"), pattern = '_ac.csv$', full.names = FALSE)
+# Parallel runs (workflows/04_03_parallel.sh): TAS_SITE runs the loop below for one site only and saves that site's
+# results to TAS_OUT_DIR; TAS_0403_PARTS (a directory of such results) skips the loop and uses them instead.
+tas_site <- Sys.getenv("TAS_SITE")
+parts_dir <- Sys.getenv("TAS_0403_PARTS")
+if (nzchar(tas_site)) files <- files[substring(files, 1, 6) == tas_site]
+if (nzchar(parts_dir)) files <- character(0)
 # WINDOW-FIRST CHANGE 6: Match raw files to sites in the projection and outcome tables.
 for (i in seq_along(files)) {
   ###
@@ -329,6 +335,34 @@ for (i in seq_along(files)) {
   acclimation$NEE_night_mod_fa[iacclimation] <- NEE_gs * exp(acclimation$TAS_tot[iacclimation] * acclimation$TSmin_c_gs[iacclimation])
 }
 #
+
+# the columns the loop above sets for each site
+site_columns <- c("TS_TA", "TSmin_c", "TSmin_c_gs", "NEE_night_mod_p", "NEE_night_mod_f", "NEE_night_mod_fa",
+                  "NEE_night_mod_f_to_p_ratio", "ER_reference_years", "n_ER_reference_years",
+                  "ER_projection_coverage", "n_ER_projection_windows")
+if (nzchar(tas_site)) {
+  # one site of a parallel run: save its rows (none if it is not in the projection table) and stop here
+  out_dir <- Sys.getenv("TAS_OUT_DIR", "_04_03_parallel")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  saveRDS(
+    list(site_ID = tas_site, temp_var = temp_var,
+         rows = acclimation[acclimation$site_ID == tas_site, c("site_ID", site_columns)],
+         year_selection = year_selection, window_year_results = window_year_results, window_results = window_results),
+    file.path(out_dir, paste0(tas_site, ".rds"))
+  )
+  graphics.off()
+  quit(save = "no")
+}
+if (nzchar(parts_dir)) {
+  # combine of a parallel run: the per-site results in place of the loop
+  for (part_file in list.files(parts_dir, pattern = "[.]rds$", full.names = TRUE)) {
+    part <- readRDS(part_file)
+    stopifnot(part$temp_var == temp_var)
+    for (j in seq_len(nrow(part$rows))) {
+      acclimation[acclimation$site_ID == part$rows$site_ID[j], site_columns] <- part$rows[j, site_columns]
+    }
+  }
+}
 
 ###################adding long-term effect correction##########
 # acclimation <- read.csv(file.path("data", "TS_acclimation_data_future_ssp245.csv"))
