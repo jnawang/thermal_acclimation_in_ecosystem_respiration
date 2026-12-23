@@ -29,6 +29,7 @@ stopifnot(temp_var %in% c("TS", "TA"))
 outcome_siteyear <- read.csv(file.path("data", paste0(temp_var, "_outcome_siteyear_temp.csv")))
 outcome <- read.csv(file.path("data", paste0(temp_var, "_outcome_temp.csv")))
 
+# yearly GPP by GOSIF, using 3*3 pixels around each tower site. 
 gosif_yearly <- read.csv(file.path("data", "GOSIF_annual_3x3_49sites.csv"))
 
 outcome_siteperiod <- data.frame()
@@ -310,7 +311,7 @@ for (id in 1:nrow(warming_sites)) {
     if (name_site == "US-NC2") {
       control_year <- shuttle_yearly_site$YEAR[which.min(abs(shuttle_yearly_site$GPP - median(shuttle_yearly_site$GPP, na.rm = TRUE)))]
     }
-    outcome_siteperiod[id, "nyear_GPP"] <- n_distinct(unique(shuttle_yearly_site$GPP))
+    outcome_siteperiod[id, "nyear_GPP"] <- n_distinct(shuttle_yearly_site$YEAR[is.finite(shuttle_yearly_site$GPP)])
     #
     GPP_control <- shuttle_yearly_site$GPP[match(control_year, shuttle_yearly_site$YEAR)]
     RECO_control <- shuttle_yearly_site$RECO[match(control_year, shuttle_yearly_site$YEAR)]
@@ -1137,7 +1138,6 @@ outcome_siteperiod %>%
   stat_poly_line(formula = y ~ x + 0, color = "black") +
   stat_poly_eq(use_label("eq", "R2", "P"), formula = y ~ x + 0) +
   coord_equal()
-## 20-year, at log-scale: R-squared:  0.72; slope is 0.72      # 28 sites
 
 outcome_siteperiod$RECO_change <- exp(outcome_siteperiod$lnRECO_change) - 1
 outcome_siteperiod$RECO_change_project <- exp(outcome_siteperiod$lnRECO_change_project) - 1
@@ -1163,26 +1163,134 @@ outcome_siteperiod %>%
 # adding climate-specific slope: R2 = 0.51
 # using common slope, slope = 0.53, R2 = 0.49
 
-#------------------------------------------------------------------------------
-# Leave-one-site-out cross-validation
-dat <- outcome_siteperiod
+# Therefore, we eventually decided to use common slope. 
 
-for (i in seq_len(nrow(dat))) {
-  fit_cv <- lm(
-    lnRECO_change_remaining ~ lnGPP_change + 0,
-    data = dat[-i, ]
+#------------------------------------------------------------------------------
+# Test different model performance using Leave-one-site-out cross-validation
+# Use the same valid 48 sites for all four models
+# 1. Define the four models and perform cross-validation
+dat <- outcome_siteperiod %>%
+  filter(
+    is.finite(lnRECO_change),
+    is.finite(lnGPP_change),
+    is.finite(lnER_warming),
+    is.finite(TAS_tot_warming)
   )
+
+stopifnot(!anyDuplicated(dat$site_ID))
+
+n <- nrow(dat)
+
+model_names <- c(
+  "Biweekly warming\neffect",
+  "GPP alone",
+  "GPP + biweekly\nwarming effect",
+  "GPP + biweekly warming\neffect + TRS_tot"
+)
+
+# Define the fixed contributions to log ER change in each model
+offsets <- cbind(
+  dat$lnER_warming,
+  rep(0, n),
+  dat$lnER_warming,
+  dat$lnER_warming + dat$TAS_tot_warming
+)
+
+# Initialize predictions
+ln_cv <- offsets
+
+# Model 1 has only the fixed biweekly warming effect.
+# Models 2–4 require estimation of the GPP coefficient.
+
+for (j in 2:4) {
   
-  dat$lnRECO_change_project_cv[i] <-
-    dat$lnER_warming[i] +
-    dat$TAS_tot_warming[i] +
-    predict(fit_cv, newdata = dat[i, ])
+  dat_model <- dat
+  
+  # Remove the fixed contributions before estimating the GPP slope
+  dat_model$remaining <- dat$lnRECO_change - offsets[, j]
+  
+  for (i in seq_len(n)) {
+    
+    # Fit the GPP slope using all sites except the validation site
+    fit_cv <- lm(
+      remaining ~ lnGPP_change + 0,
+      data = dat_model[-i, ]
+    )
+    
+    # Predict ER change at the excluded site
+    ln_cv[i, j] <- offsets[i, j] +
+      predict(fit_cv, newdata = dat_model[i, ])
+  }
 }
 
-dat$RECO_change <- exp(dat$lnRECO_change) - 1
-dat$RECO_change_project_cv <- exp(dat$lnRECO_change_project_cv) - 1
+# Convert log changes to relative ER changes
+observed <- exp( dat$lnRECO_change) - 1
+projected_cv <- exp(ln_cv) - 1
 
-summary(lm(RECO_change_project_cv ~ RECO_change + 0, data = dat))
+#---------------------------------------
+# 2. Calculate model performance
+performance <- do.call(rbind, lapply(1:4, function(j) {
+  pred <- projected_cv[, j]
+  data.frame(
+    model = model_names[j],
+    
+    # R-squared from regression through the origin
+    R2 = summary(lm(pred ~ observed + 0))$r.squared,
+    
+    # # Predictive R-squared relative to the observed mean
+    # predictive_R2 = 1 -
+    #   sum((pred - observed)^2) /
+    #   sum((observed - mean(observed))^2),
+    
+    # Root mean squared error (percentage points)
+    RMSE = sqrt(mean((pred - observed)^2)) * 100,
+    
+    # Mean signed prediction error (percentage points)
+    bias = mean(pred - observed) * 100
+  )
+}))
 
-# using common slope, slope = 0.52, R2 = 0.49
-# we eventually decided to use common slope. 
+performance$model <- factor(performance$model, levels = model_names)
+print(performance)
+
+#-----------
+# 3. Plot R², RMSE and mean prediction bias
+# Common plotting function for the three performance metrics
+plot_performance <- function(metric, ylab, digits = 2) {
+  
+  pdat <- performance
+  pdat$value <- pdat[[metric]]
+  
+  ggplot(pdat, aes(x = model, y = value, fill = model)) +
+    geom_hline(yintercept = 0, color = "grey40") +
+    geom_col(width = 0.65, color = "grey25") +
+    geom_text(
+      aes(
+        label = sprintf(paste0("%.", digits, "f"), value),
+        vjust = ifelse(value >= 0, -0.6, 1.4)
+      ),
+      size = 4
+    ) +
+    scale_fill_manual(values = c(
+      "#9DA9B1", "#84B6C6", "#4E8A9D", "#18566B"
+    )) +
+    scale_y_continuous(expand = expansion(mult = c(0.15, 0.15))) +
+    labs(
+      x = NULL,
+      y = ylab,
+      subtitle = paste0(
+        "Leave-one-site-out cross-validation (n = ", n, ")"
+      )
+    ) +
+    theme_classic() +
+    theme(legend.position = "none")
+}
+
+# Cross-validation R-squared
+print(plot_performance("R2", expression("Cross-validation " * R^2), 3))
+
+# RMSE
+print(plot_performance("RMSE", "RMSE (percentage points)"))
+
+# Mean prediction bias
+print(plot_performance("bias", "Mean prediction bias (percentage points)"))

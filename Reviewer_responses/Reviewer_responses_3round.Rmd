@@ -1,45 +1,7 @@
 ---
-title: "testing"
+title: "testing used to address reviewer's comments"
 output: html_document
 ---
-
-```{r testing }
-
-source_dir <- "/Users/junnawang/Downloads/2026-11-25-results"
-target_dir <- "/Users/junnawang/thermal_acclimation_revision/data"
-
-sites <- unique(c(
-  "US-Tw1", "US-MBP", "US-ICh", "US-ICt", "DE-SfS", "AU-Ctr",
-  "CL-SDP", "CZ-BK1", "IT-Cpz", "RU-SkP", "SN-Dhr", "US-TKs"
-))
-
-files <- c(
-  "TA_outcome_temp.csv",
-  "TA_outcome_temp_water_gpp.csv",
-  "TS_outcome_temp.csv",
-  "TS_outcome_temp_water_gpp.csv"
-)
-
-for (f in files) {
-  source_data <- read.csv(file.path(source_dir, f))
-  target_data <- read.csv(file.path(target_dir, f))
-
-  for (site in sites) {
-    i <- which(source_data$site_ID == site)
-    j <- which(target_data$site_ID == site)
-
-    if (!length(i)) message(site, " not found in source: ", f)
-    if (!length(j)) message(site, " not found in target: ", f)
-
-    if (length(i) == 1 && length(j) == 1) {
-      target_data[j, ] <- source_data[i, names(target_data), drop = FALSE]
-    }
-  }
-
-  write.csv(target_data, file.path(target_dir, f), row.names = FALSE)
-}
-
-```
 
 
 ```{r testing different methods to calculate TAS}
@@ -293,8 +255,8 @@ plot(outcome_siteperiod$TAS_warming, outcome_siteperiod$TAS_tot)
 ```
 
 
-```{r robustness of this method}
-# I think the result is good. 
+```{r robustness of the moving window method regarding data length}
+# I think the result is good; even using 10 or 8 years of data, we can get relatively robust estimate of Total-TRS, compared to using the full timeseries. 
 
 library(dplyr)
 library(nlme)
@@ -435,7 +397,7 @@ library(ggplot2)
 
 project_dir <- "/Users/junnawang/YaleLab/thermal_acclimation"
 data_dir <- file.path(project_dir, "data")
-output_dir <- "."
+output_dir <- "Reviewer_responses"
 alpha_trend <- 0.05
 
 siteyear <- read.csv(file.path(data_dir, "TS_outcome_siteyear_temp.csv"))
@@ -564,6 +526,14 @@ comparison <- do.call(rbind, lapply(methods$method, function(m) {
 }))
 comparison <- comparison[is.finite(comparison$detrended) & is.finite(comparison$original), ]
 comparison$method <- factor(comparison$method, levels = unname(method_labels))
+
+
+# # Junna: what if I only want the first two detrending methods
+# comparison <- comparison %>% filter(method %in% unname(method_labels[1:2]))
+# comparison$method <- droplevels(comparison$method)
+# #
+
+
 stats <- do.call(rbind, lapply(split(comparison, comparison$method), function(d) {
   fit <- summary(lm(detrended ~ original, data = d))
   data.frame(method = d$method[1L], n = nrow(d), original_mean = mean(d$original),
@@ -591,13 +561,14 @@ plot <- ggplot(comparison, aes(original, detrended)) +
             hjust = -0.12, vjust = 1.15, size = 3.6) +
   facet_wrap(~ method, ncol = 2) +
   coord_equal(xlim = limits, ylim = limits) +
-  labs(title = "Effect of detrending on total TAS", subtitle = "49 long-term study sites; original AR(1) GLS model",
+  labs(title = "Effect of detrending on total TAS", subtitle = "48 long-term study sites; original AR(1) GLS model",
        x = expression("Original total TAS ("*degree*C^-1*")"),
        y = expression("Total TAS after detrending ("*degree*C^-1*")"),
        caption = "Dashed line: 1:1. Orange line: linear regression. Significant detrending uses variable-specific p < 0.05.") +
   theme_bw(base_size = 12) + theme(panel.grid.minor = element_blank(), strip.background = element_rect(fill = "#F2F3F3"),
                                   strip.text = element_text(face = "bold"), plot.title = element_text(face = "bold"),
                                   plot.caption = element_text(hjust = 0))
+plot
 ggsave(file.path(output_dir, "TS_TAS_tot_detrending_comparison.png"), plot, width = 9, height = 8.2,
        dpi = 250, bg = "white")
 
@@ -610,7 +581,7 @@ tas_columns <- c("TAS_tot", paste0("TAS_tot_", methods$method))
 model_results <- setNames(lapply(tas_columns, function(column) {
   d <- model_data
   d$TAS_tot <- d[[column]]
-  lm(TAS_yearly ~ TAS_tot + Climate_class_new + lnGPP_trend + 0, data = d)
+  lm(TAS_warming ~ TAS_tot + Climate_class_new + lnGPP_trend_1C + 0, data = d)
 }), tas_columns)
 
 # Display the full summary of each regression in the R console.
@@ -622,5 +593,86 @@ for (name in names(model_results)) {
 
 ```
 
+```{r quantify additional projective contribution}
+
+outcome_siteperiod <- read.csv(file.path("data", paste0(temp_var, "_outcome_siteperiod_longterm.csv")))
+
+outcome_siteperiod$lnRECO_change <- outcome_siteperiod$lnRECO_trend * outcome_siteperiod$nyear_TAS
+outcome_siteperiod$lnGPP_change <- outcome_siteperiod$lnGPP_trend * outcome_siteperiod$nyear_TAS
+outcome_siteperiod$lnER_warming <- outcome_siteperiod$lnER_warming_10yr * outcome_siteperiod$nyear_TAS / 10.0
+outcome_siteperiod$dT <- outcome_siteperiod$warming_rate_TA * outcome_siteperiod$nyear_TAS
+if (temp_var == "TS") { outcome_siteperiod$dT = outcome_siteperiod$dT * outcome_siteperiod$TS_TA }
+outcome_siteperiod$TAS_tot_warming <- outcome_siteperiod$TAS_tot * outcome_siteperiod$dT
+
+outcome_siteperiod$lnRECO_change_remaining <- outcome_siteperiod$lnRECO_change - outcome_siteperiod$lnER_warming - outcome_siteperiod$TAS_tot_warming
+fit_remaining <- lm(data = outcome_siteperiod, lnRECO_change_remaining ~ lnGPP_change + 0)    # Climate_class_new + lnGPP_change
+# while climate-specific slope of lnGPP_change improve model performance significantly, but just slightly improve cross-validation performance. 
+summary(fit_remaining)
+
+outcome_siteperiod$lnRECO_change_project <- outcome_siteperiod$lnER_warming + outcome_siteperiod$TAS_tot_warming + predict(fit_remaining, newdata = outcome_siteperiod)
+
+plot(outcome_siteperiod$lnRECO_change, outcome_siteperiod$lnRECO_change_project)
+
+##
+outcome_siteperiod %>%
+  filter(!is.na(TAS_yearly)) %>%
+  ggplot(aes(x = lnRECO_change, y = lnRECO_change_project)) +
+  geom_abline(intercept = 0, slope = 1,
+              linetype = "dashed", color = "gray50") +
+  geom_point(aes(color = Climate_class_new)) +
+  stat_poly_line(formula = y ~ x + 0, color = "black") +
+  stat_poly_eq(use_label("eq", "R2", "P"), formula = y ~ x + 0) +
+  coord_equal()
+## 20-year, at log-scale: R-squared:  0.72; slope is 0.72      # 28 sites
+
+outcome_siteperiod$RECO_change <- exp(outcome_siteperiod$lnRECO_change) - 1
+outcome_siteperiod$RECO_change_project <- exp(outcome_siteperiod$lnRECO_change_project) - 1
+summary(lm(data = outcome_siteperiod, RECO_change_project ~ RECO_change + 0))
+# bias: 0.5%, very small. 
+mean(outcome_siteperiod$RECO_change_project - outcome_siteperiod$RECO_change) / mean(abs(outcome_siteperiod$RECO_change)) 
+
+outcome_siteperiod %>%
+  filter(!is.na(TAS_yearly)) %>%
+  # filter(RECO_change < 0.65) %>%
+  ggplot(aes(x = RECO_change, y = RECO_change_project)) +
+  geom_abline(intercept = 0, slope = 1,
+              linetype = "dashed", color = "gray50") +
+  geom_point(aes(color = Climate_class_new)) +
+  stat_poly_line(formula = y ~ x + 0, color = "black") +
+  stat_poly_eq(use_label("eq", "R2", "P"), formula = y ~ x + 0) +
+  coord_equal()
+
+# adding climate-specific slope improve by 10 %; R2 = 0.63
+# using common slope, slope = 0.53, R2 = 0.51
+
+# leave one site out analysis
+# adding climate-specific slope: R2 = 0.51
+# using common slope, slope = 0.53, R2 = 0.49
+
+#------------------------------------------------------------------------------
+# Leave-one-site-out cross-validation
+dat <- outcome_siteperiod
+
+for (i in seq_len(nrow(dat))) {
+  fit_cv <- lm(
+    lnRECO_change_remaining ~ lnGPP_change + 0,
+    data = dat[-i, ]
+  )
+  
+  dat$lnRECO_change_project_cv[i] <-
+    dat$lnER_warming[i] +
+    dat$TAS_tot_warming[i] +
+    predict(fit_cv, newdata = dat[i, ])
+}
+
+dat$RECO_change <- exp(dat$lnRECO_change) - 1
+dat$RECO_change_project_cv <- exp(dat$lnRECO_change_project_cv) - 1
+
+summary(lm(RECO_change_project_cv ~ RECO_change + 0, data = dat))
+
+
+
+
+```
 
 

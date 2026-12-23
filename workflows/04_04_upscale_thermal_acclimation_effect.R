@@ -207,7 +207,7 @@ data_climate_igbp <- data_climate_igbp %>% left_join(groups[, c("Climate_class_n
                                                      by = c("Climate_class_new", "IGBP_new"))
 
 # exclude polar areas, as we only have 3 sites there. 
-data_climate_igbp <- data_climate_igbp %>% filter(!Climate_class_new %in% c("Polar"))
+data_climate_igbp <- data_climate_igbp %>% filter(!Climate_class_new %in% c("Polar")) 
 #
 global_f_change <- sum((data_climate_igbp$f_ratio_mean - 1) * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
 global_f_se <- sum(data_climate_igbp$f_ratio_se * data_climate_igbp$TER_Pg_C_yr) / sum(data_climate_igbp$TER_Pg_C_yr)
